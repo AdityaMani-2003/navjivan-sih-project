@@ -44,3 +44,7 @@ lastpuff-frontend/android/local.properties
 # iOS
 lastpuff-frontend/ios/Pods/
 lastpuff-frontend/ios/build/
+
+# Local report screenshots & internal prompts
+screenshots/
+MASTER-ANTIGRAVITY-EXECUTION-PROMPT.md

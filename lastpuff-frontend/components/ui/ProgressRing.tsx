@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
-import Svg, { Circle, G } from 'react-native-svg';
+import { Animated, Platform, StyleSheet, View } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 import { COLORS } from '../../constants/theme';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
@@ -48,18 +48,30 @@ export const ProgressRing: React.FC<ProgressRingProps> = ({
 
   return (
     <View style={[styles.container, { width: size, height: size }]} testID={testID}>
-      <Svg width={size} height={size}>
-        <G rotation="-90" origin={`${size / 2}, ${size / 2}`}>
-          {/* Background track circle */}
+      <Svg width={size} height={size} style={{ transform: [{ rotate: '-90deg' }] }}>
+        {/* Background track circle */}
+        <Circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          stroke={resolvedTrackColor}
+          strokeWidth={strokeWidth}
+          fill="none"
+        />
+        {/* Foreground animated progress circle */}
+        {Platform.OS === 'web' ? (
           <Circle
             cx={size / 2}
             cy={size / 2}
             r={radius}
-            stroke={resolvedTrackColor}
+            stroke={color}
             strokeWidth={strokeWidth}
+            strokeDasharray={`${circumference} ${circumference}`}
+            strokeDashoffset={circumference * (1 - clampedProgress)}
+            strokeLinecap="round"
             fill="none"
           />
-          {/* Foreground animated progress circle */}
+        ) : (
           <AnimatedCircle
             cx={size / 2}
             cy={size / 2}
@@ -71,7 +83,7 @@ export const ProgressRing: React.FC<ProgressRingProps> = ({
             strokeLinecap="round"
             fill="none"
           />
-        </G>
+        )}
       </Svg>
       {children && <View style={styles.childContainer}>{children}</View>}
     </View>

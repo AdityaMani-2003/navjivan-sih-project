@@ -15,6 +15,7 @@ import { useRouter } from "expo-router";
 import { ArrowLeft, AlertTriangle } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import API from "../../services/api";
+import { safeGoBack } from "../../utils/navigation";
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from "../../constants/theme";
 import Button from "../../components/ui/Button";
 import Chip from "../../components/ui/Chip";
@@ -121,7 +122,10 @@ export default function FitnessQuestionnaireScreen() {
       router.replace("/onboarding/recommendation-loading" as any);
     } catch (err) {
       console.error("Fitness questionnaire submit error:", err);
-      router.replace("/onboarding/recommendation-loading" as any);
+      Alert.alert(
+        "Answers not saved",
+        "Check your connection and try submitting your questionnaire again."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -140,7 +144,7 @@ export default function FitnessQuestionnaireScreen() {
           {/* Header */}
           <View style={styles.topRow}>
             <Pressable
-              onPress={() => (section > 1 ? setSection(section - 1) : router.back())}
+              onPress={() => (section > 1 ? setSection(section - 1) : safeGoBack('/onboarding'))}
               style={styles.backButton}
             >
               <ArrowLeft size={24} color={COLORS.textPrimary} />

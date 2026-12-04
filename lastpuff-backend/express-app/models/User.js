@@ -24,6 +24,19 @@ const userSchema = new mongoose.Schema(
       default: null,
     },
 
+    timezone: {
+      type: String,
+      default: "Asia/Kolkata",
+    },
+    onboardingComplete: {
+      type: Boolean,
+      default: false,
+    },
+    onboardingStep: {
+      type: String,
+      default: "",
+    },
+
     role: {
       type: String,
       enum: ["user", "admin"],
@@ -41,6 +54,14 @@ const userSchema = new mongoose.Schema(
     streak: { type: Number, default: 0 },
     longestStreak: { type: Number, default: 0 },
     lastCheckIn: { type: Date },
+
+    // Smoker metrics on user root
+    cigarettesPerDay: { type: Number, default: 10 },
+    pricePerPack: { type: Number, default: 200 },
+    pricePerCigarette: { type: Number, default: 10 },
+    smokingYears: { type: Number, default: 1 },
+    quitDate: { type: Date },
+    profileImageUrl: { type: String, default: "" },
 
     achievements: [
       {
@@ -77,9 +98,9 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-// Performance Indexes
-userSchema.index({ email: 1 }, { unique: true });
+// Performance Indexes (avoid duplicate email index)
 userSchema.index({ userType: 1 });
+userSchema.index({ onboardingComplete: 1 });
 userSchema.index({ subscriptionTier: 1 });
 userSchema.index({ createdAt: -1 });
 

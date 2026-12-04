@@ -47,17 +47,8 @@ interface Achievement {
   title: string;
   description: string;
   unlocked: boolean;
-  xpReward: number;
+  xpReward?: number;
 }
-
-const DEFAULT_ACHIEVEMENTS: Achievement[] = [
-  { id: "a1", title: "First Step", description: "Resist your first craving or log first meal", unlocked: true, xpReward: 50 },
-  { id: "a2", title: "3-Day Warrior", description: "Maintain a 3-day continuous check-in streak", unlocked: true, xpReward: 100 },
-  { id: "a3", title: "Zen Master", description: "Complete 3 cycles of 4-7-8 deep breathing", unlocked: true, xpReward: 75 },
-  { id: "a4", title: "Padyatra Trekker", description: "Log 10,000 steps on any heritage route", unlocked: false, xpReward: 150 },
-  { id: "a5", title: "Clean Smoke-Free Week", description: "7 full days with 0 cigarettes smoked", unlocked: false, xpReward: 300 },
-  { id: "a6", title: "Tribe Champion", description: "Join a FitSquad and complete a challenge", unlocked: false, xpReward: 200 },
-];
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -66,15 +57,24 @@ export default function ProfileScreen() {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [achievements, setAchievements] = useState<Achievement[]>(DEFAULT_ACHIEVEMENTS);
+  const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [notifEnabled, setNotifEnabled] = useState(true);
   const [checkedInToday, setCheckedInToday] = useState(false);
 
   const fetchProfileData = useCallback(async () => {
     try {
-      const res = await api.get("/api/v1/gamification/achievements");
-      if (res.data?.success && Array.isArray(res.data.data)) {
-        setAchievements(res.data.data);
+      const res = await api.get("/api/v1/rewards/achievements");
+      const raw = res.data?.data?.achievements || res.data?.achievements || res.data?.data;
+      if (res.data?.success && Array.isArray(raw)) {
+        setAchievements(
+          raw.slice(0, 6).map((a: any) => ({
+            id: a.id,
+            title: a.name || a.title,
+            description: a.description,
+            unlocked: Boolean(a.unlocked),
+            xpReward: a.xpValue,
+          }))
+        );
       }
     } catch (err) {
       console.warn("Failed to fetch achievements:", err);
@@ -187,7 +187,7 @@ export default function ProfileScreen() {
 
         <View style={styles.badgePro}>
           <Sparkles size={14} color={COLORS.accent} />
-          <Text style={styles.badgeProText}>FREE TIER</Text>
+          <Text style={styles.badgeProText}>LEVEL {level || 1}</Text>
         </View>
       </View>
 
@@ -326,7 +326,7 @@ export default function ProfileScreen() {
                     ach.unlocked && { color: COLORS.primary },
                   ]}
                 >
-                  +{ach.xpReward} XP
+                  {ach.unlocked ? "Unlocked ✓" : "Locked"}
                 </Text>
               </Card>
             ))}

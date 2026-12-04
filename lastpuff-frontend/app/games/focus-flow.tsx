@@ -12,9 +12,11 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import ConfettiCannon from 'react-native-confetti-cannon';
 import { COLORS, TYPOGRAPHY, SPACING, RADIUS } from '../../constants/theme';
-import GlassCard from '../../components/ui/GlassCard';
-import GradientButton from '../../components/ui/GradientButton';
+import Card from '../../components/ui/Card';
+import Button from '../../components/ui/Button';
 import { earnXPAction } from '../../services/api';
+import { useUser } from '../../context/UserContext';
+import { safeGoBack } from '../../utils/navigation';
 
 const { width } = Dimensions.get('window');
 
@@ -29,6 +31,7 @@ interface Card {
 
 export default function FocusFlowGame() {
   const router = useRouter();
+  const { addXP } = useUser();
 
   const [cards, setCards] = useState<Card[]>([]);
   const [selectedCards, setSelectedCards] = useState<number[]>([]);
@@ -36,6 +39,7 @@ export default function FocusFlowGame() {
   const [matches, setMatches] = useState(0);
   const [isGameOver, setIsGameOver] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
+  const [xpAwarded, setXpAwarded] = useState(15);
 
   useEffect(() => {
     initGame();
@@ -120,15 +124,22 @@ export default function FocusFlowGame() {
     setShowConfetti(true);
     try {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      await earnXPAction(30, 'focus_flow_complete', { moves });
     } catch (_e) {}
+    try {
+      const res = await earnXPAction(15, 'game_completed', { moves });
+      const earned = res?.data?.data?.xpEarned ?? 15;
+      setXpAwarded(earned);
+      addXP(earned);
+    } catch (_e) {
+      addXP(15);
+    }
   };
 
   return (
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.closeBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.closeBtn} onPress={() => safeGoBack('/sos')}>
           <Ionicons name="close" size={24} color={COLORS.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.gameTitle}>Focus Flow 🧘</Text>
@@ -184,27 +195,28 @@ export default function FocusFlowGame() {
       {/* Win Modal Card */}
       {isGameOver && (
         <View style={styles.modalOverlay}>
-          <GlassCard style={styles.winCard} gradientBorder>
+          <Card accent="primary" style={styles.winCard}>
             <Text style={styles.winEmoji}>✨</Text>
             <Text style={styles.winHeading}>Mind Cleared & Focused!</Text>
             <Text style={styles.winDesc}>
               You resolved the pattern in {moves} moves. Your cognitive focus has successfully broken the craving loop.
             </Text>
-            <Text style={styles.winXP}>+30 XP Awarded</Text>
+            <Text style={styles.winXP}>+{xpAwarded} XP Awarded</Text>
             <View style={{ gap: SPACING.sm, width: '100%', marginTop: SPACING.md }}>
-              <GradientButton
-                title="Play Again 🔄"
+              <Button
+                title="Play Again"
                 onPress={initGame}
-                colors={COLORS.gradientPrimary}
+                variant="primary"
+                fullWidth
               />
               <TouchableOpacity
                 style={styles.returnBtn}
-                onPress={() => router.back()}
+                onPress={() => safeGoBack('/sos')}
               >
                 <Text style={styles.returnBtnText}>Return to SOS</Text>
               </TouchableOpacity>
             </View>
-          </GlassCard>
+          </Card>
         </View>
       )}
 

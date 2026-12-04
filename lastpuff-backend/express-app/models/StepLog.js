@@ -32,11 +32,16 @@ const stepLogSchema = new mongoose.Schema(
       type: Number,
       default: 0,
     },
+    unlockedMilestones: {
+      type: [String],
+      default: [],
+    },
   },
   { timestamps: true }
 );
 
 stepLogSchema.index({ userId: 1, date: 1 }, { unique: true });
+stepLogSchema.index({ userId: 1, padyatraRoute: 1 });
 
 export const StepLog =
   mongoose.models.StepLog || mongoose.model("StepLog", stepLogSchema);

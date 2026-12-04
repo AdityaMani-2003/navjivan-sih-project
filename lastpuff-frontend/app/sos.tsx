@@ -13,6 +13,7 @@ import * as Linking from "expo-linking";
 import * as Haptics from "expo-haptics";
 import ConfettiCannon from "react-native-confetti-cannon";
 import Toast from "react-native-toast-message";
+import { safeGoBack } from "../utils/navigation";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -23,22 +24,32 @@ import {
   Wind,
 } from "lucide-react-native";
 
-import API from "../services/api";
+import API, { logCraving } from "../services/api";
+import { useAuth } from "../context/AuthContext";
 import { useUser } from "../context/UserContext";
+import { enqueueAction } from "../services/offlineQueue";
 import { COLORS, RADIUS, SHADOW, SPACING, TYPOGRAPHY } from "../constants/theme";
 import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
+import Chip from "../components/ui/Chip";
 
 const { width } = Dimensions.get("window");
 
+const TRIGGERS = ["Stress", "After Meals", "Chai / Coffee", "Social", "Boredom"];
+const INTENSITIES = [2, 4, 6, 8, 10];
+
 export default function SOSScreen() {
   const router = useRouter();
+  const { user } = useAuth();
   const { addXP } = useUser();
 
   const [secondsLeft, setSecondsLeft] = useState(180);
   const [timerRunning, setTimerRunning] = useState(true);
   const [showConfetti, setShowConfetti] = useState(false);
   const [loggedOutcome, setLoggedOutcome] = useState<boolean | null>(null);
+  const [selectedTrigger, setSelectedTrigger] = useState("Stress");
+  const [selectedIntensity, setSelectedIntensity] = useState(6);
+  const [xpAwarded, setXpAwarded] = useState(50);
 
   useEffect(() => {
     let interval: any = null;
@@ -59,39 +70,58 @@ export default function SOSScreen() {
   };
 
   const handleOutcome = async (resisted: boolean) => {
-    try {
-      if (resisted) {
+    if (loggedOutcome !== null) return;
+    setLoggedOutcome(resisted);
+    if (resisted) {
+      try {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        setShowConfetti(true);
-        addXP(100);
-        Toast.show({
-          type: "success",
-          text1: "🎉 Craving Conquered!",
-          text2: "+100 XP added to your recovery bank.",
-        });
-      } else {
+      } catch (_e) {}
+      setShowConfetti(true);
+    } else {
+      try {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      }
+      } catch (_e) {}
+    }
 
-      setLoggedOutcome(resisted);
-
-      await API.post("/api/v1/progress/log-craving", {
-        triggerType: "sos_emergency",
-        intensity: 4,
+    try {
+      const res = await logCraving(selectedIntensity, selectedTrigger.toLowerCase(), undefined, resisted, "sos_room");
+      const serverXp = res.data?.data?.xpAwarded ?? (resisted ? 50 : 10);
+      setXpAwarded(serverXp);
+      addXP(serverXp);
+      Toast.show({
+        type: resisted ? "success" : "info",
+        text1: resisted ? "Craving Conquered!" : "Craving Logged",
+        text2: `+${serverXp} XP added to your recovery bank.`,
+      });
+    } catch (_err) {
+      await enqueueAction("LOG_CRAVING", {
+        triggerType: selectedTrigger.toLowerCase(),
+        intensity: selectedIntensity,
         resisted,
         interventionUsed: "sos_room",
       });
-    } catch (err) {
-      console.error("Log craving error:", err);
+      Toast.show({
+        type: "info",
+        text1: "Saved offline",
+        text2: "Your craving log will sync automatically when online.",
+      });
     }
   };
+
+  const supportPhone = user?.emergencyContact?.phone?.trim() || "1800112356";
+  const supportTitle = user?.emergencyContact?.name
+    ? `Call ${user.emergencyContact.name}`
+    : "Call National Quitline";
+  const supportDesc = user?.emergencyContact?.phone
+    ? `${user.emergencyContact.phone} • Personal support contact`
+    : "1800-11-2356 (Toll Free, Confidential Support)";
 
   return (
     <SafeAreaView style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {/* Top bar */}
         <View style={styles.topBar}>
-          <Pressable onPress={() => router.back()} style={styles.backBtn}>
+          <Pressable onPress={() => safeGoBack()} style={styles.backBtn}>
             <ArrowLeft size={24} color={COLORS.textPrimary} />
           </Pressable>
           <Text style={styles.topBarTitle}>Emergency Craving Shield</Text>
@@ -147,7 +177,7 @@ export default function SOSScreen() {
 
           {/* Card 3: Talk */}
           <Pressable
-            onPress={() => Linking.openURL("tel:1800112356")}
+            onPress={() => Linking.openURL(`tel:${supportPhone}`)}
             style={styles.interventionCard}
             accessibilityRole="button"
           >
@@ -155,49 +185,89 @@ export default function SOSScreen() {
               <Phone size={24} color={COLORS.success} />
             </View>
             <View style={styles.cardTextBox}>
-              <Text style={styles.cardTitle}>Call National Quitline</Text>
-              <Text style={styles.cardDesc}>
-                1800-11-2356 (Toll Free, Confidential Support)
-              </Text>
+              <Text style={styles.cardTitle}>{supportTitle}</Text>
+              <Text style={styles.cardDesc}>{supportDesc}</Text>
             </View>
           </Pressable>
         </View>
 
-        {/* Outcome Feedback Section */}
+        {/* Trigger & Intensity + Outcome Feedback Section */}
         <Card style={styles.outcomeCard}>
-          <Text style={styles.outcomeTitle}>Did you resist this craving?</Text>
+          <Text style={styles.outcomeTitle}>Log Craving & Outcome</Text>
 
           {loggedOutcome === null ? (
-            <View style={styles.outcomeButtonsRow}>
-              <Button
-                title="Yes, I Resisted! 🏆"
-                onPress={() => handleOutcome(true)}
-                variant="primary"
-                size="md"
-                style={styles.outcomeBtn}
-              />
-              <Button
-                title="I Slipped"
-                onPress={() => handleOutcome(false)}
-                variant="ghost"
-                size="md"
-                style={styles.outcomeBtn}
-              />
-            </View>
+            <>
+              <Text style={{ ...TYPOGRAPHY.label, color: COLORS.textSecondary, marginBottom: 8 }}>
+                TRIGGER
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 14 }}>
+                {TRIGGERS.map((t) => (
+                  <Chip
+                    key={t}
+                    label={t}
+                    selected={selectedTrigger === t}
+                    onPress={() => setSelectedTrigger(t)}
+                  />
+                ))}
+              </View>
+              <Text style={{ ...TYPOGRAPHY.label, color: COLORS.textSecondary, marginBottom: 8 }}>
+                INTENSITY (1–10)
+              </Text>
+              <View style={{ flexDirection: "row", gap: 8, marginBottom: 16 }}>
+                {INTENSITIES.map((val) => (
+                  <Chip
+                    key={val}
+                    label={String(val)}
+                    selected={selectedIntensity === val}
+                    onPress={() => setSelectedIntensity(val)}
+                  />
+                ))}
+              </View>
+              <View style={styles.outcomeButtonsRow}>
+                <Button
+                  title="Yes, I Resisted!"
+                  onPress={() => handleOutcome(true)}
+                  variant="primary"
+                  size="md"
+                  style={styles.outcomeBtn}
+                />
+                <Button
+                  title="I Slipped"
+                  onPress={() => handleOutcome(false)}
+                  variant="ghost"
+                  size="md"
+                  style={styles.outcomeBtn}
+                />
+              </View>
+            </>
           ) : loggedOutcome ? (
             <View style={styles.outcomeSuccessBox}>
               <ShieldCheck size={28} color={COLORS.success} style={{ marginBottom: 6 }} />
-              <Text style={styles.outcomeSuccessTitle}>+100 XP Earned!</Text>
+              <Text style={styles.outcomeSuccessTitle}>+{xpAwarded} XP Earned!</Text>
               <Text style={styles.outcomeSuccessDesc}>
                 Every resistance rewires your brain's dopamine reward pathways.
               </Text>
+              <Button
+                title="Back to Home"
+                onPress={() => safeGoBack("/(tabs)")}
+                variant="outline"
+                size="sm"
+                style={{ marginTop: 12 }}
+              />
             </View>
           ) : (
             <View style={styles.outcomeSlipBox}>
               <Text style={styles.outcomeSlipTitle}>That's completely okay.</Text>
               <Text style={styles.outcomeSlipDesc}>
-                Recovery is not all-or-nothing. Note your trigger, take a glass of cold water, and begin your next streak immediately.
+                Recovery is not all-or-nothing. Note your trigger, drink cold water, and keep going.
               </Text>
+              <Button
+                title="Back to Home"
+                onPress={() => safeGoBack("/(tabs)")}
+                variant="outline"
+                size="sm"
+                style={{ marginTop: 12 }}
+              />
             </View>
           )}
         </Card>

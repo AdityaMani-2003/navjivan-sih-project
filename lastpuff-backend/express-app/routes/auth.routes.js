@@ -6,6 +6,7 @@ import {
   updateProfile,
   refreshToken,
   logout,
+  deleteAccount,
 } from "../controllers/AuthController.js";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
 
@@ -21,5 +22,7 @@ router.post("/refresh-token", refreshToken);
 router.get("/me", authMiddleware, getMe);
 router.post("/logout", authMiddleware, logout || ((req, res) => res.json({ success: true, message: "Logged out" })));
 router.put("/profile", authMiddleware, updateProfile);
+router.patch("/profile", authMiddleware, updateProfile);
+router.delete("/account", authMiddleware, deleteAccount);
 
 export default router;

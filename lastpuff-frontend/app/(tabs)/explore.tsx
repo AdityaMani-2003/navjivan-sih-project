@@ -18,16 +18,14 @@ import Toast from "react-native-toast-message";
 import {
   Heart,
   MessageCircle,
-  Share2,
+  Flag,
   Plus,
   Users,
   Trophy,
   Sparkles,
-  Flame,
   X,
   ChevronRight,
-  ShieldCheck,
-  Award,
+  Image as ImageIcon,
 } from "lucide-react-native";
 import { COLORS, TYPOGRAPHY, SPACING, RADIUS, SHADOW } from "../../constants/theme";
 import Card from "../../components/ui/Card";
@@ -35,6 +33,7 @@ import Button from "../../components/ui/Button";
 import EmptyState from "../../components/ui/EmptyState";
 import { useUser } from "../../context/UserContext";
 import api from "../../services/api";
+import { reportPost } from "../../services/posts";
 
 const { width } = Dimensions.get("window");
 
@@ -372,6 +371,12 @@ export default function ExploreScreen() {
                   </Pressable>
 
                   <Pressable
+                    onPress={() =>
+                      router.push({
+                        pathname: "/community/Comments" as any,
+                        params: { postId: item._id },
+                      })
+                    }
                     style={styles.actionBtn}
                     accessibilityRole="button"
                     accessibilityLabel="Comments"
@@ -381,11 +386,27 @@ export default function ExploreScreen() {
                   </Pressable>
 
                   <Pressable
+                    onPress={async () => {
+                      try {
+                        await reportPost(item._id, "inappropriate");
+                        Toast.show({
+                          type: "info",
+                          text1: "Reported",
+                          text2: "Our moderation team will review this post.",
+                        });
+                      } catch (_err) {
+                        Toast.show({
+                          type: "info",
+                          text1: "Already Reported",
+                          text2: "Thank you for helping keep the community safe.",
+                        });
+                      }
+                    }}
                     style={styles.actionBtn}
                     accessibilityRole="button"
-                    accessibilityLabel="Share post"
+                    accessibilityLabel="Report post"
                   >
-                    <Share2 size={18} color={COLORS.textMuted} />
+                    <Flag size={16} color={COLORS.textMuted} />
                   </Pressable>
                 </View>
               </Card>
@@ -455,10 +476,14 @@ export default function ExploreScreen() {
 
             <View style={styles.createModalActions}>
               <Button
-                title="Cancel"
+                title="Add Photo"
                 variant="outline"
                 size="md"
-                onPress={() => setModalVisible(false)}
+                onPress={() => {
+                  setModalVisible(false);
+                  router.push("/community/AddPost" as any);
+                }}
+                icon={<ImageIcon size={16} color={COLORS.textPrimary} />}
                 style={{ flex: 1 }}
               />
               <Button

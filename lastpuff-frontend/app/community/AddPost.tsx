@@ -12,10 +12,11 @@ import {
   ActivityIndicator,
 } from "react-native";
 import * as ImagePicker from "expo-image-picker";
-import { LPColors } from "../../constants/theme";
+import { COLORS, RADIUS } from "../../constants/theme";
 import { createPost } from "../../services/posts";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { safeGoBack } from "../../utils/navigation";
 
 export default function AddPostScreen() {
   const [content, setContent] = useState("");
@@ -59,7 +60,7 @@ export default function AddPostScreen() {
       });
 
       await createPost(form);
-      router.back();
+      safeGoBack('/(tabs)/explore');
     } catch (err) {
       console.log("Create post error", err);
     } finally {
@@ -73,15 +74,15 @@ export default function AddPostScreen() {
       <View style={styles.headerRow}>
         <Text style={styles.title}>Create Post</Text>
 
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="close" size={26} color={LPColors.neon} />
+        <TouchableOpacity onPress={() => safeGoBack('/(tabs)/explore')}>
+          <Ionicons name="close" size={26} color={COLORS.primary} />
         </TouchableOpacity>
       </View>
 
       {/* Input */}
       <TextInput
         placeholder="Share your thoughts..."
-        placeholderTextColor={LPColors.gray}
+        placeholderTextColor={COLORS.textMuted}
         style={styles.input}
         multiline
         value={content}
@@ -90,7 +91,7 @@ export default function AddPostScreen() {
 
       {/* Upload Button */}
       <TouchableOpacity style={styles.uploadBar} onPress={pickImage}>
-        <Ionicons name="image-outline" size={20} color={LPColors.neon} />
+        <Ionicons name="image-outline" size={20} color={COLORS.primary} />
         <Text style={styles.uploadBarText}>Add Image</Text>
       </TouchableOpacity>
 
@@ -130,7 +131,7 @@ export default function AddPostScreen() {
 
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: LPColors.bg,
+    backgroundColor: COLORS.bg,
     flex: 1,
   },
 
@@ -142,19 +143,19 @@ const styles = StyleSheet.create({
   },
 
   title: {
-    color: LPColors.neon,
+    color: COLORS.textPrimary,
     fontSize: 22,
     fontWeight: "700",
   },
 
   input: {
-    backgroundColor: LPColors.card,
-    color: "#fff",
+    backgroundColor: COLORS.surface,
+    color: COLORS.textPrimary,
     minHeight: 120,
     padding: 14,
-    borderRadius: 14,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: LPColors.border,
+    borderColor: COLORS.border,
     fontSize: 15,
   },
 
@@ -163,15 +164,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     padding: 12,
-    backgroundColor: LPColors.bg,
-    borderRadius: 12,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.md,
     borderWidth: 1,
-    borderColor: LPColors.border,
+    borderColor: COLORS.border,
     gap: 10,
   },
 
   uploadBarText: {
-    color: LPColors.neon,
+    color: COLORS.primary,
     fontSize: 15,
     fontWeight: "600",
   },
@@ -197,7 +198,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: -6,
     right: -6,
-    backgroundColor: LPColors.neon,
+    backgroundColor: COLORS.primary,
     width: 22,
     height: 22,
     borderRadius: 11,
@@ -207,14 +208,14 @@ const styles = StyleSheet.create({
 
   submit: {
     marginTop: 24,
-    backgroundColor: LPColors.neon,
+    backgroundColor: COLORS.primary,
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: RADIUS.md,
     alignItems: "center",
   },
 
   submitText: {
-    color: "#000",
+    color: COLORS.textInverse,
     fontWeight: "700",
     fontSize: 16,
   },

@@ -11,12 +11,13 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
-import { Eye, EyeOff, ShieldAlert } from "lucide-react-native";
+import { Eye, EyeOff, Lock, ShieldAlert, ShieldCheck } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import API from "../../services/api";
 import { AuthContext } from "../../context/AuthContext";
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from "../../constants/theme";
 import Button from "../../components/ui/Button";
+import { getErrorMessage } from "../../utils/error";
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -43,12 +44,22 @@ export default function LoginScreen() {
         password,
       });
 
-      if (res?.data?.token) {
-        await auth.loginUser(res.data.user, res.data.token, res.data.refreshToken);
+      const token = res?.data?.data?.token || res?.data?.token;
+      const refreshToken = res?.data?.data?.refreshToken || res?.data?.refreshToken;
+      const loggedUser = res?.data?.data?.user || res?.data?.user;
 
-        // Route appropriately based on onboarding status
-        if (!res.data.user?.userType) {
+      if (token && loggedUser) {
+        await auth.loginUser(loggedUser, token, refreshToken);
+
+        // Route strictly matching Navjivan flow: Login -> Smoker? -> Questionnaire/Home
+        if (!loggedUser.userType) {
           router.replace("/onboarding/smoking-status" as any);
+        } else if (!loggedUser.onboardingComplete) {
+          router.replace(
+            (loggedUser.userType === "non-smoker"
+              ? "/onboarding/fitness-questionnaire"
+              : "/onboarding/smoker-questionnaire") as any
+          );
         } else {
           router.replace("/(tabs)" as any);
         }
@@ -57,23 +68,16 @@ export default function LoginScreen() {
       }
     } catch (err: any) {
       console.error("Login failed:", err);
-      const msg =
-        err?.response?.data?.error ||
-        err?.response?.data?.message ||
-        "Invalid email or password. Please verify your credentials.";
-      setError(msg);
+      const status = err?.response?.status;
+      if (status === 429) {
+        setError("Too many login attempts. Please wait a few minutes and try again.");
+      } else {
+        const msg = getErrorMessage(err, "Invalid email or password. Please verify your credentials.");
+        setError(msg);
+      }
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleGoogleSignIn = () => {
-    try {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    } catch {}
-    // Seamlessly authenticate demo session for fast onboarding testing
-    setEmail("aditya_pioneer@navjivan.app");
-    setPassword("password123");
   };
 
   return (
@@ -143,7 +147,7 @@ export default function LoginScreen() {
             <View style={styles.forgotWrapper}>
               <Pressable
                 onPress={() => {
-                  setError("Password reset link sent to your registered email address.");
+                  setError("Need password recovery? Contact your Navjivan administrator or register a fresh account.");
                 }}
               >
                 <Text style={styles.forgotText}>Forgot password?</Text>
@@ -154,13 +158,15 @@ export default function LoginScreen() {
             {error ? (
               <View style={styles.errorBanner}>
                 <ShieldAlert size={20} color={COLORS.danger} style={styles.errorIcon} />
-                <Text style={styles.errorText}>{error}</Text>
+                <Text style={styles.errorText}>
+                  {typeof error === "string" ? error : (error as any)?.message || JSON.stringify(error)}
+                </Text>
               </View>
             ) : null}
 
             {/* Primary Sign In CTA */}
             <Button
-              title={loading ? "Signing In..." : "Sign In"}
+              title={loading ? "Signing In..." : "Log In"}
               onPress={handleLogin}
               variant="primary"
               size="lg"
@@ -168,21 +174,13 @@ export default function LoginScreen() {
               style={styles.submitBtn}
             />
 
-            {/* Divider */}
-            <View style={styles.dividerRow}>
-              <View style={styles.dividerLine} />
-              <Text style={styles.dividerText}>or</Text>
-              <View style={styles.dividerLine} />
+            {/* Security & Privacy Layer Indicator */}
+            <View style={styles.securityBox}>
+              <ShieldCheck size={16} color={COLORS.primary} />
+              <Text style={styles.securityText}>
+                Protected by Security & Privacy Layer • Encrypted JWT session & hashed credentials
+              </Text>
             </View>
-
-            {/* Social CTA */}
-            <Button
-              title="Sign in with Google"
-              onPress={handleGoogleSignIn}
-              variant="outline"
-              size="md"
-              style={styles.googleBtn}
-            />
           </View>
 
           {/* Bottom Link */}
@@ -317,6 +315,24 @@ const styles = StyleSheet.create({
   },
   googleBtn: {
     marginBottom: 24,
+  },
+  securityBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 16,
+  },
+  securityText: {
+    ...TYPOGRAPHY.caption,
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    flex: 1,
   },
   footer: {
     flexDirection: "row",

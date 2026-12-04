@@ -37,7 +37,7 @@ export default function SmokingStatusScreen() {
     try {
       setLoading(true);
 
-      // Persist to backend and context
+      // Persist Step 4/5 smoker decision to Database
       await API.put("/api/v1/profile/usertype", { userType: selected });
       await userCtx.setUserType(selected);
       if (auth.user) {
@@ -51,6 +51,10 @@ export default function SmokingStatusScreen() {
       }
     } catch (err) {
       console.warn("Could not sync userType, proceeding with local state:", err);
+      await userCtx.setUserType(selected);
+      if (auth.user) {
+        await auth.updateUser({ userType: selected });
+      }
       if (selected === "smoker") {
         router.push("/onboarding/smoker-questionnaire" as any);
       } else {

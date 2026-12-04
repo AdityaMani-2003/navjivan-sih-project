@@ -1,5 +1,5 @@
 import express from "express";
-import { syncSteps, getPadyatra } from "../controllers/stepsController.js";
+import { syncSteps, getPadyatraProgress } from "../controllers/stepsController.js";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
 
 const router = express.Router();
@@ -7,6 +7,6 @@ const router = express.Router();
 router.use(authMiddleware);
 
 router.post("/sync", syncSteps);
-router.get("/padyatra", getPadyatra);
+router.get("/padyatra", getPadyatraProgress);
 
 export default router;

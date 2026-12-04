@@ -14,10 +14,12 @@ import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-ico
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
 import { COLORS, TYPOGRAPHY, SPACING, RADIUS, SHADOWS } from '../constants/theme';
-import GlassCard from '../components/ui/GlassCard';
-import GradientButton from '../components/ui/GradientButton';
+import Card from '../components/ui/Card';
+import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
-import { fetchConfidenceScript, earnXPAction } from '../services/api';
+import { fetchConfidenceScript, earnXPAction, recordMood } from '../services/api';
+import { useUser } from '../context/UserContext';
+import { safeGoBack } from '../utils/navigation';
 
 const MOODS = [
   { id: 1, emoji: '😫', label: 'Stressed' },
@@ -29,6 +31,7 @@ const MOODS = [
 
 export default function MentalHealthScreen() {
   const router = useRouter();
+  const { addXP } = useUser();
 
   const [selectedMood, setSelectedMood] = useState<number>(4);
   const [moodNote, setMoodNote] = useState('');
@@ -40,7 +43,9 @@ export default function MentalHealthScreen() {
   const generateScript = async (trigger: string) => {
     try {
       setLoadingAi(true);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      try {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      } catch (_e) {}
 
       const res = await fetchConfidenceScript(trigger, 8);
       if (res?.data?.script) {
@@ -61,22 +66,36 @@ export default function MentalHealthScreen() {
 
   const handleLogMood = async () => {
     try {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      await earnXPAction(20, 'mood_logged', { mood: selectedMood, note: moodNote });
+      try {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } catch (_e) {}
+
+      await recordMood(selectedMood, moodNote.trim() || undefined);
+      const xpRes = await earnXPAction(15, 'mood_logged', { mood: selectedMood, note: moodNote });
+      const awarded = xpRes?.data?.data?.xpEarned || 15;
+      addXP(awarded);
+
       Toast.show({
         type: 'success',
         text1: 'Mindset Logged! 🧘',
-        text2: '+20 XP. Emotional self-awareness recorded.',
+        text2: `+${awarded} XP. Emotional state recorded in your health journey.`,
       });
       setMoodNote('');
-    } catch (_e) {}
+    } catch (err: any) {
+      console.warn("Failed to record mood:", err);
+      Toast.show({
+        type: 'error',
+        text1: 'Save Error',
+        text2: 'Could not record mood. Please try again.',
+      });
+    }
   };
 
   return (
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => safeGoBack()}>
           <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Mental Fitness & Focus</Text>
@@ -88,7 +107,7 @@ export default function MentalHealthScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Focus Mode & AI Affirmation */}
-        <GlassCard style={styles.focusCard} gradientBorder borderColors={COLORS.gradientSecondary}>
+        <Card accent="secondary" style={styles.focusCard}>
           <View style={styles.focusHeader}>
             <View style={[styles.focusIconBox, { backgroundColor: COLORS.secondaryGlow }]}>
               <MaterialCommunityIcons name="brain" size={24} color={COLORS.secondary} />
@@ -121,11 +140,11 @@ export default function MentalHealthScreen() {
               </TouchableOpacity>
             ))}
           </View>
-        </GlassCard>
+        </Card>
 
         {/* Daily Mood Tracker */}
         <Text style={styles.sectionTitle}>Check In With Your Mind</Text>
-        <GlassCard style={styles.moodCard}>
+        <Card style={styles.moodCard}>
           <Text style={styles.moodPrompt}>How is your emotional energy right now?</Text>
           <View style={styles.moodRow}>
             {MOODS.map((m) => {
@@ -164,13 +183,14 @@ export default function MentalHealthScreen() {
             placeholderTextColor={COLORS.textMuted}
           />
 
-          <GradientButton
-            title="Log Mood State (+20 XP) 📝"
+          <Button
+            title="Log Mood State (+15 XP)"
             onPress={handleLogMood}
-            colors={COLORS.gradientSecondary}
+            variant="secondary"
+            fullWidth
             style={{ marginTop: SPACING.sm }}
           />
-        </GlassCard>
+        </Card>
 
         {/* Quick Pranayama Breathwork Shortcut */}
         <Text style={styles.sectionTitle}>Mind-Body Grounding</Text>

@@ -19,6 +19,7 @@ import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from "../../constants/theme";
 import Button from "../../components/ui/Button";
 import StepIndicator from "../../components/ui/StepIndicator";
 import Chip from "../../components/ui/Chip";
+import { getErrorMessage } from "../../utils/error";
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -52,8 +53,8 @@ export default function RegisterScreen() {
       setError("Please enter a valid email address.");
       return;
     }
-    if (password.length < 6) {
-      setError("Password must be at least 6 characters.");
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
       return;
     }
     if (password !== confirmPassword) {
@@ -78,6 +79,7 @@ export default function RegisterScreen() {
       setLoading(true);
       setError("");
 
+      const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
       const res = await API.post("/api/v1/auth/register", {
         name: name.trim(),
         email: email.trim().toLowerCase(),
@@ -86,20 +88,22 @@ export default function RegisterScreen() {
         gender,
         height: height ? Number(height) : undefined,
         weight: weight ? Number(weight) : undefined,
+        timezone,
       });
 
-      if (res?.data?.token) {
-        await auth.loginUser(res.data.user, res.data.token, res.data.refreshToken);
+      const token = res?.data?.data?.token || res?.data?.token;
+      const refreshToken = res?.data?.data?.refreshToken || res?.data?.refreshToken;
+      const createdUser = res?.data?.data?.user || res?.data?.user;
+
+      if (token && createdUser) {
+        await auth.loginUser(createdUser, token, refreshToken);
         router.replace("/onboarding/smoking-status" as any);
       } else {
         setError("Account created, but authentication response was invalid.");
       }
     } catch (err: any) {
       console.error("Registration error:", err);
-      const msg =
-        err?.response?.data?.error ||
-        err?.response?.data?.message ||
-        "Could not create account. Please try again.";
+      const msg = getErrorMessage(err, "Could not create account. Please try again.");
       setError(msg);
     } finally {
       setLoading(false);
@@ -330,7 +334,9 @@ export default function RegisterScreen() {
               {error ? (
                 <View style={styles.errorBanner}>
                   <ShieldAlert size={20} color={COLORS.danger} style={styles.errorIcon} />
-                  <Text style={styles.errorText}>{error}</Text>
+                  <Text style={styles.errorText}>
+                    {typeof error === "string" ? error : (error as any)?.message || JSON.stringify(error)}
+                  </Text>
                 </View>
               ) : null}
 

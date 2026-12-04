@@ -19,6 +19,7 @@ import { updateProfile } from '../../services/api';
 import { COLORS, TYPOGRAPHY, SPACING, RADIUS, SHADOWS } from '../../constants/theme';
 import GlassCard from '../../components/ui/GlassCard';
 import GradientButton from '../../components/ui/GradientButton';
+import { safeGoBack } from '../../utils/navigation';
 
 const COMMON_TRIGGERS = [
   'Morning Chai ☕',
@@ -141,7 +142,7 @@ export default function SmokerSetupScreen() {
       <View style={styles.header}>
         <TouchableOpacity
           style={styles.backBtn}
-          onPress={() => router.back()}
+          onPress={() => safeGoBack('/onboarding')}
         >
           <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
         </TouchableOpacity>

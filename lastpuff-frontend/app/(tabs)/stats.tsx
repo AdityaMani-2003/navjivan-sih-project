@@ -27,10 +27,11 @@ import {
 } from "lucide-react-native";
 import { COLORS, TYPOGRAPHY, SPACING, RADIUS, SHADOW } from "../../constants/theme";
 import Card from "../../components/ui/Card";
+import EmptyState from "../../components/ui/EmptyState";
 import StatCard from "../../components/ui/StatCard";
 import ProgressRing from "../../components/ui/ProgressRing";
 import { useUser } from "../../context/UserContext";
-import api from "../../services/api";
+import api, { fetchMoodHistory, fetchNutritionSummary } from "../../services/api";
 
 const { width } = Dimensions.get("window");
 const CHART_WIDTH = width - SPACING.lg * 2 - SPACING.lg * 2;
@@ -49,21 +50,31 @@ export default function StatsScreen() {
   const [selectedRange, setSelectedRange] = useState("7d");
   const [stats, setStats] = useState<any>(null);
   const [rangeData, setRangeData] = useState<any[]>([]);
+  const [moodLogs, setMoodLogs] = useState<any[]>([]);
+  const [nutritionSummary, setNutritionSummary] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const fetchData = useCallback(async (range = selectedRange) => {
     try {
-      const [statsRes, rangeRes] = await Promise.all([
+      const [statsRes, rangeRes, moodRes, nutriRes] = await Promise.all([
         api.get("/api/v1/progress/stats"),
         api.get(`/api/v1/progress?range=${range}`),
+        fetchMoodHistory().catch(() => null),
+        fetchNutritionSummary(range).catch(() => null),
       ]);
 
       if (statsRes.data?.success) {
-        setStats(statsRes.data.data);
+        setStats(statsRes.data.data || statsRes.data);
       }
       if (rangeRes.data?.success && Array.isArray(rangeRes.data.data)) {
         setRangeData(rangeRes.data.data);
+      }
+      if (moodRes?.data?.success && Array.isArray(moodRes.data.data)) {
+        setMoodLogs(moodRes.data.data.filter((m: any) => typeof m.mood === "number"));
+      }
+      if (nutriRes?.data?.success && nutriRes.data?.data) {
+        setNutritionSummary(nutriRes.data.data);
       }
     } catch (err) {
       console.warn("Failed to fetch stats:", err);
@@ -89,21 +100,34 @@ export default function StatsScreen() {
     setSelectedRange(rangeId);
   };
 
-  // Pre-fill 7 days if server data is sparse
-  const daysOfWeek = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-  const chartDays = daysOfWeek.map((day, idx) => {
-    const matched = rangeData[idx];
+  // Real chart series from server logs only (never synthesize fake history)
+  const chartDays = rangeData.slice(-7).map((item) => {
+    const d = new Date(item.date);
+    const label = isNaN(d.getTime())
+      ? "Day"
+      : d.toLocaleDateString("en-US", { weekday: "short" });
     return {
-      day,
-      cravings: matched?.cravingsLogged || (idx % 2 === 0 ? 3 : 1),
-      resisted: matched?.cravingsResisted || (idx % 2 === 0 ? 3 : 1),
-      steps: matched?.stepsCount || (6000 + idx * 750),
+      day: label,
+      cravings: item.cravingsLogged || 0,
+      resisted: item.cravingsResisted || 0,
+      steps: item.stepsCount || 0,
     };
   });
 
-  const maxVal = Math.max(
-    ...chartDays.map((d) => (isSmoker ? Math.max(d.cravings, d.resisted, 4) : Math.max(d.steps, 10000)))
-  );
+  const hasChartData = chartDays.length >= 2;
+  const maxVal = hasChartData
+    ? Math.max(
+        1,
+        ...chartDays.map((d) =>
+          isSmoker ? Math.max(d.cravings, d.resisted, 1) : Math.max(d.steps, 1000)
+        )
+      )
+    : 1;
+
+  const daysSmokeFree = stats?.daysSmokeFree ?? 0;
+  const checkInCount = rangeData.filter((d) => (d.xpEarned || 0) > 0 || (d.tasksCompleted || 0) > 0).length;
+  const rangeTargetDays = selectedRange === "90d" ? 90 : selectedRange === "30d" ? 30 : 7;
+  const consistencyPct = Math.min(100, Math.round((checkInCount / rangeTargetDays) * 100));
 
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
@@ -164,15 +188,14 @@ export default function StatsScreen() {
                 <>
                   <StatCard
                     title="Money Saved"
-                    value={`₹${(stats?.moneySaved || 450).toLocaleString()}`}
+                    value={`₹${(stats?.moneySaved ?? 0).toLocaleString()}`}
                     icon={<IndianRupee size={20} color={COLORS.primary} />}
-                    trend={{ value: 14, isPositive: true }}
                     variant="primary"
                     style={{ flex: 1 }}
                   />
                   <StatCard
                     title="Cigs Avoided"
-                    value={String(stats?.cigsAvoided || 36)}
+                    value={String(stats?.cigsAvoided ?? 0)}
                     icon={<ShieldCheck size={20} color={COLORS.secondary} />}
                     variant="secondary"
                     style={{ flex: 1 }}
@@ -182,15 +205,14 @@ export default function StatsScreen() {
                 <>
                   <StatCard
                     title="Steps Tracked"
-                    value={(stats?.totalStepsThisWeek || 42850).toLocaleString()}
-                    icon={<Footprints size={20} color={COLORS.primary} />}
-                    trend={{ value: 8, isPositive: true }}
-                    variant="primary"
+                    value={(stats?.totalStepsThisWeek ?? 0).toLocaleString()}
+                    icon={<Footprints size={20} color={COLORS.secondary} />}
+                    variant="secondary"
                     style={{ flex: 1 }}
                   />
                   <StatCard
                     title="Active Streak"
-                    value={`${stats?.streak || 5} days`}
+                    value={`${stats?.streak ?? 0} days`}
                     icon={<Flame size={20} color={COLORS.accent} />}
                     variant="accent"
                     style={{ flex: 1 }}
@@ -204,7 +226,7 @@ export default function StatsScreen() {
                 <>
                   <StatCard
                     title="Life Regained"
-                    value={`${stats?.hoursLifeGained || 7}h`}
+                    value={`${stats?.hoursLifeGained ?? 0}h`}
                     subtitle="11m per cigarette"
                     icon={<HeartPulse size={20} color={COLORS.error} />}
                     variant="default"
@@ -212,7 +234,7 @@ export default function StatsScreen() {
                   />
                   <StatCard
                     title="Active Streak"
-                    value={`${stats?.streak || 3} days`}
+                    value={`${stats?.streak ?? 0} days`}
                     icon={<Flame size={20} color={COLORS.accent} />}
                     variant="accent"
                     style={{ flex: 1 }}
@@ -222,14 +244,14 @@ export default function StatsScreen() {
                 <>
                   <StatCard
                     title="Total XP"
-                    value={(stats?.xp || 240).toLocaleString()}
+                    value={(stats?.xp ?? 0).toLocaleString()}
                     icon={<Award size={20} color={COLORS.secondary} />}
                     variant="secondary"
                     style={{ flex: 1 }}
                   />
                   <StatCard
                     title="Consistency"
-                    value="98%"
+                    value={`${consistencyPct}%`}
                     icon={<Zap size={20} color={COLORS.primary} />}
                     variant="default"
                     style={{ flex: 1 }}
@@ -246,11 +268,13 @@ export default function StatsScreen() {
                     {isSmoker ? "Cravings Resisted vs Logged" : "Daily Step Consistency"}
                   </Text>
                   <Text style={styles.chartSubtitle}>
-                    {isSmoker ? "7-Day Impulse Management" : "Daily Step Target: 8,000"}
+                    {isSmoker
+                      ? `${selectedRange.toUpperCase()} Impulse Management`
+                      : "Daily Step Target: 8,000 steps"}
                   </Text>
                 </View>
 
-                {isSmoker && (
+                {isSmoker && hasChartData && (
                   <View style={styles.legendRow}>
                     <View style={styles.legendItem}>
                       <View style={[styles.legendDot, { backgroundColor: COLORS.primary }]} />
@@ -264,7 +288,14 @@ export default function StatsScreen() {
                 )}
               </View>
 
-              {/* Chart SVG */}
+              {/* Chart SVG or Honest Empty State */}
+              {!hasChartData ? (
+                <EmptyState
+                  icon={<TrendingUp size={32} color={COLORS.textMuted} />}
+                  title="Not enough history yet"
+                  description="Log at least 2 days of check-ins, cravings, or Padyatra steps to see your progress chart."
+                />
+              ) : (
               <View style={styles.chartSvgContainer}>
                 <Svg width={CHART_WIDTH} height={CHART_HEIGHT}>
                   {/* Grid baseline */}
@@ -283,14 +314,13 @@ export default function StatsScreen() {
                     const usableHeight = CHART_HEIGHT - 40;
 
                     if (isSmoker) {
-                      const totalH = Math.max(8, (item.cravings / maxVal) * usableHeight);
-                      const resH = Math.max(6, (item.resisted / maxVal) * usableHeight);
+                      const totalH = Math.max(4, (item.cravings / maxVal) * usableHeight);
+                      const resH = Math.max(4, (item.resisted / maxVal) * usableHeight);
                       const yTotal = CHART_HEIGHT - 25 - totalH;
                       const yRes = CHART_HEIGHT - 25 - resH;
 
                       return (
-                        <React.Fragment key={item.day}>
-                          {/* Background total bar */}
+                        <React.Fragment key={`${item.day}-${idx}`}>
                           <Rect
                             x={x}
                             y={yTotal}
@@ -299,7 +329,6 @@ export default function StatsScreen() {
                             rx={3}
                             fill={COLORS.secondaryDim}
                           />
-                          {/* Resisted foreground bar */}
                           <Rect
                             x={x + barWidth * 0.35}
                             y={yRes}
@@ -308,7 +337,6 @@ export default function StatsScreen() {
                             rx={3}
                             fill={COLORS.primary}
                           />
-                          {/* Day Label */}
                           <SvgText
                             x={x + barWidth * 0.3}
                             y={CHART_HEIGHT - 8}
@@ -321,13 +349,12 @@ export default function StatsScreen() {
                         </React.Fragment>
                       );
                     } else {
-                      // Fitness step bars
-                      const stepH = Math.max(10, (item.steps / maxVal) * usableHeight);
+                      const stepH = Math.max(4, (item.steps / maxVal) * usableHeight);
                       const y = CHART_HEIGHT - 25 - stepH;
                       const isMet = item.steps >= 8000;
 
                       return (
-                        <React.Fragment key={item.day}>
+                        <React.Fragment key={`${item.day}-${idx}`}>
                           <Rect
                             x={x}
                             y={y}
@@ -351,9 +378,62 @@ export default function StatsScreen() {
                   })}
                 </Svg>
               </View>
+              )}
             </Card>
 
-            {/* Health Restoration Milestones */}
+            {/* Nutrition & Mood Summary */}
+            {nutritionSummary?.averages && (
+              <Card style={styles.milestonesCard} elevation="low">
+                <View style={styles.milestoneHeader}>
+                  <Activity size={20} color={COLORS.secondary} />
+                  <Text style={styles.milestoneHeading}>Nutrition Averages ({selectedRange.toUpperCase()})</Text>
+                </View>
+                <View style={styles.statsGrid}>
+                  <StatCard
+                    title="Avg Calories"
+                    value={`${nutritionSummary.averages.calories || 0} kcal`}
+                    variant="default"
+                    style={{ flex: 1 }}
+                  />
+                  <StatCard
+                    title="Avg Protein"
+                    value={`${nutritionSummary.averages.protein || 0}g`}
+                    variant="default"
+                    style={{ flex: 1 }}
+                  />
+                </View>
+              </Card>
+            )}
+
+            {moodLogs.length > 0 && (
+              <Card style={styles.milestonesCard} elevation="low">
+                <View style={styles.milestoneHeader}>
+                  <Sparkles size={20} color={COLORS.primary} />
+                  <Text style={styles.milestoneHeading}>7-Day Mood Strip</Text>
+                </View>
+                <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+                  {moodLogs.map((m, i) => (
+                    <View
+                      key={i}
+                      style={{
+                        backgroundColor: COLORS.surfaceElevated,
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: RADIUS.md,
+                        borderWidth: 1,
+                        borderColor: COLORS.surfaceBorder,
+                      }}
+                    >
+                      <Text style={{ color: COLORS.textPrimary, fontSize: 12, fontWeight: "700" }}>
+                        {new Date(m.date).toLocaleDateString("en-US", { weekday: "short" })}: {m.mood}/5
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </Card>
+            )}
+
+            {/* Dynamic Health Restoration Milestones (based on real daysSmokeFree) */}
             <Card style={styles.milestonesCard} elevation="medium">
               <View style={styles.milestoneHeader}>
                 <HeartPulse size={20} color={COLORS.primary} />
@@ -362,65 +442,50 @@ export default function StatsScreen() {
                 </Text>
               </View>
 
-              <View style={styles.milestoneRow}>
-                <ProgressRing
-                  progress={1.0}
-                  size={64}
-                  strokeWidth={6}
-                  color={COLORS.primary}
-                  backgroundColor={COLORS.surfaceBorder}
-                />
-                <View style={styles.milestoneInfo}>
-                  <Text style={styles.milestoneName}>24h Carbon Monoxide Purge</Text>
-                  <Text style={styles.milestoneDesc}>
-                    Bloodstream carbon monoxide has dropped to normal physiological levels.
-                  </Text>
-                  <Text style={styles.milestoneStatus}>100% COMPLETED</Text>
-                </View>
-              </View>
-
-              <View style={styles.milestoneDivider} />
-
-              <View style={styles.milestoneRow}>
-                <ProgressRing
-                  progress={0.65}
-                  size={64}
-                  strokeWidth={6}
-                  color={COLORS.secondary}
-                  backgroundColor={COLORS.surfaceBorder}
-                />
-                <View style={styles.milestoneInfo}>
-                  <Text style={styles.milestoneName}>48h Nerve Ending Regeneration</Text>
-                  <Text style={styles.milestoneDesc}>
-                    Olfactory and gustatory receptors regrowing; taste and smell sharpening.
-                  </Text>
-                  <Text style={[styles.milestoneStatus, { color: COLORS.secondary }]}>
-                    65% IN PROGRESS
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.milestoneDivider} />
-
-              <View style={styles.milestoneRow}>
-                <ProgressRing
-                  progress={0.2}
-                  size={64}
-                  strokeWidth={6}
-                  color={COLORS.accent}
-                  backgroundColor={COLORS.surfaceBorder}
-                />
-                <View style={styles.milestoneInfo}>
-                  <Text style={styles.milestoneName}>1-Month Cilia Clearance</Text>
-                  <Text style={styles.milestoneDesc}>
-                    Bronchial cilia recovering to clean mucus and drastically decrease infection
-                    risk.
-                  </Text>
-                  <Text style={[styles.milestoneStatus, { color: COLORS.accent }]}>
-                    20% IN PROGRESS
-                  </Text>
-                </View>
-              </View>
+              {[
+                {
+                  name: "24h Carbon Monoxide Purge",
+                  desc: "Bloodstream carbon monoxide drops to normal physiological levels.",
+                  targetDays: 1,
+                  color: COLORS.primary,
+                },
+                {
+                  name: "48h Nerve Ending Regeneration",
+                  desc: "Olfactory and gustatory receptors regrowing; taste and smell sharpen.",
+                  targetDays: 2,
+                  color: COLORS.secondary,
+                },
+                {
+                  name: "1-Month Cilia Clearance",
+                  desc: "Bronchial cilia recovering to clear mucus and reduce infection risk.",
+                  targetDays: 30,
+                  color: COLORS.accent,
+                },
+              ].map((m, idx) => {
+                const prog = Math.min(1, daysSmokeFree / m.targetDays);
+                const pct = Math.round(prog * 100);
+                return (
+                  <React.Fragment key={m.name}>
+                    {idx > 0 && <View style={styles.milestoneDivider} />}
+                    <View style={styles.milestoneRow}>
+                      <ProgressRing
+                        progress={prog}
+                        size={64}
+                        strokeWidth={6}
+                        color={m.color}
+                        backgroundColor={COLORS.surfaceBorder}
+                      />
+                      <View style={styles.milestoneInfo}>
+                        <Text style={styles.milestoneName}>{m.name}</Text>
+                        <Text style={styles.milestoneDesc}>{m.desc}</Text>
+                        <Text style={[styles.milestoneStatus, { color: m.color }]}>
+                          {pct >= 100 ? "100% COMPLETED" : `${pct}% PROGRESS (${daysSmokeFree}/${m.targetDays}d)`}
+                        </Text>
+                      </View>
+                    </View>
+                  </React.Fragment>
+                );
+              })}
             </Card>
           </>
         )}

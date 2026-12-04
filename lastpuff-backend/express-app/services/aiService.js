@@ -123,35 +123,60 @@ export const MOCK_MEAL_ANALYSIS = {
 };
 
 class GeminiProvider {
-  constructor() {
-    this.genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    // Primary is gemini-2.5-flash which is verified and responsive
-    this.model = this.genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
-    this.visionModel = this.genAI.getGenerativeModel({ model: "gemini-2.5-flash" });
+  constructor(apiKey) {
+    this.genAI = new GoogleGenerativeAI(apiKey);
+    const modelName = process.env.GEMINI_MODEL || "gemini-2.5-flash";
+    this.model = this.genAI.getGenerativeModel({ model: modelName });
+    this.visionModel = this.genAI.getGenerativeModel({ model: modelName });
   }
 
-  async generateText(prompt, systemPrompt) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const fullPrompt = systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
-        const result = await this.model.generateContent(fullPrompt);
-        const text = result?.response?.text();
-        if (text) return text.trim();
-      } catch (err) {
-        console.warn(`[Gemini Attempt ${attempt + 1}/3 failed]:`, err.message);
-        if (attempt === 2) throw err;
-        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+  async generateText(prompt, systemPromptOrOpts) {
+    const isOpts = systemPromptOrOpts && typeof systemPromptOrOpts === "object";
+    const systemPrompt = typeof systemPromptOrOpts === "string" ? systemPromptOrOpts : systemPromptOrOpts?.systemPrompt;
+    const fallback = isOpts ? systemPromptOrOpts.fallback : undefined;
+
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const fullPrompt = systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
+          const result = await this.model.generateContent(fullPrompt);
+          const text = result?.response?.text();
+          if (text) return text.trim();
+        } catch (err) {
+          console.warn(`[Gemini Attempt ${attempt + 1}/3 failed]:`, err.message);
+          if (attempt === 2) throw err;
+          await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+        }
       }
+      throw new Error("AI generation failed after 3 attempts");
+    } catch (err) {
+      if (fallback !== undefined) return fallback;
+      throw err;
     }
-    throw new Error("AI generation failed after 3 attempts");
   }
 
-  async generateJSON(prompt, systemPrompt) {
-    const jsonPrompt = `${prompt}\n\nIMPORTANT: Respond ONLY with valid JSON. No markdown backticks, no markdown code block, no explanation. Just raw valid JSON.`;
-    const text = await this.generateText(jsonPrompt, systemPrompt);
-    // Robustly strip any markdown formatting if the model enclosed it in backticks
-    const clean = text.replace(/^```json/im, "").replace(/^```/im, "").replace(/```$/m, "").trim();
-    return JSON.parse(clean);
+  async generateJSON(prompt, systemPromptOrOpts) {
+    const isOpts = systemPromptOrOpts && typeof systemPromptOrOpts === "object";
+    const systemPrompt = typeof systemPromptOrOpts === "string" ? systemPromptOrOpts : systemPromptOrOpts?.systemPrompt;
+    const fallback = isOpts ? systemPromptOrOpts.fallback : undefined;
+    const cacheKey = isOpts ? systemPromptOrOpts.cacheKey : undefined;
+
+    const run = async () => {
+      const jsonPrompt = `${prompt}\n\nIMPORTANT: Respond ONLY with valid JSON. No markdown backticks, no markdown code block, no explanation. Just raw valid JSON.`;
+      const text = await this.generateText(jsonPrompt, systemPrompt);
+      const clean = text.replace(/^```json/im, "").replace(/^```/im, "").replace(/```$/m, "").trim();
+      return JSON.parse(clean);
+    };
+
+    try {
+      if (cacheKey) {
+        return await cachedAICall(cacheKey, 3600, run);
+      }
+      return await run();
+    } catch (err) {
+      if (fallback !== undefined) return fallback;
+      throw err;
+    }
   }
 
   async generateFromImage(imageBase64, mimeType, prompt) {
@@ -165,14 +190,32 @@ class GeminiProvider {
 }
 
 class MockProvider {
-  async generateText(prompt) {
-    if (prompt.includes("motivat") || prompt.includes("tip")) {
-      return "Every healthy choice you make today is an investment in your future strength and vitality. Keep going!";
+  async generateText(prompt, systemPromptOrOpts) {
+    const isOpts = systemPromptOrOpts && typeof systemPromptOrOpts === "object";
+    if (isOpts && isOpts.fallback !== undefined) return isOpts.fallback;
+
+    const lower = String(prompt || "").toLowerCase();
+    if (lower.includes("craving") || lower.includes("urge") || lower.includes("smoke")) {
+      return "Cravings peak within 3–5 minutes and pass. Try 4-7-8 breathing (inhale 4s, hold 7s, exhale 8s) or drink a tall glass of cold water right now. You're doing great!";
     }
-    return "Hello! I am Navjivan, your wellness companion. How can I assist your health journey today?";
+    if (lower.includes("chai") || lower.includes("trigger")) {
+      return "Swap your routine: hold a warm cup of herbal or ginger tea in the other hand, step outside for 3 minutes of fresh air, and use the SOS Breathing shield if the cue persists.";
+    }
+    if (lower.includes("workout") || lower.includes("fitness") || lower.includes("stamina") || lower.includes("walk")) {
+      return "Start with a 10-minute joint warm-up followed by 20 minutes of brisk Zone-2 walking or bodyweight squats & planks. Sync your steps in Padhyatra afterwards!";
+    }
+    if (lower.includes("meal") || lower.includes("protein") || lower.includes("diet") || lower.includes("snack")) {
+      return "For clean Indian protein, try Paneer Bhurji, Moong Dal Cheela, Roasted Chana, or a Bihar Sattu shake (20g+ protein) with 2.5–3L daily hydration.";
+    }
+    if (lower.includes("motivat") || lower.includes("tip")) {
+      return "Every healthy choice you make today compounds into lasting strength and vitality. Keep your streak alive!";
+    }
+    return "I am Navjivan, your wellness coach. Ask me about handling cravings, 4-7-8 breathing, workouts, or high-protein Indian meals!";
   }
 
-  async generateJSON(prompt) {
+  async generateJSON(prompt, systemPromptOrOpts) {
+    const isOpts = systemPromptOrOpts && typeof systemPromptOrOpts === "object";
+    if (isOpts && isOpts.fallback !== undefined) return isOpts.fallback;
     if (prompt.includes("quit") || prompt.includes("cessation") || prompt.includes("smok")) {
       return MOCK_QUIT_PLAN;
     }
@@ -193,8 +236,26 @@ class MockProvider {
   }
 }
 
-const hasApiKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.length > 10);
-export const aiService = hasApiKey ? new GeminiProvider() : new MockProvider();
+let cachedGeminiProvider = null;
+let cachedGeminiKey = null;
+
+function getProvider() {
+  const key = process.env.GEMINI_API_KEY;
+  if (key && key.trim().length > 10) {
+    if (!cachedGeminiProvider || cachedGeminiKey !== key.trim()) {
+      cachedGeminiProvider = new GeminiProvider(key.trim());
+      cachedGeminiKey = key.trim();
+    }
+    return cachedGeminiProvider;
+  }
+  return new MockProvider();
+}
+
+export const aiService = {
+  generateText: (prompt, systemPromptOrOpts) => getProvider().generateText(prompt, systemPromptOrOpts),
+  generateJSON: (prompt, systemPromptOrOpts) => getProvider().generateJSON(prompt, systemPromptOrOpts),
+  generateFromImage: (base64, mimeType, prompt) => getProvider().generateFromImage(base64, mimeType, prompt),
+};
 
 export async function cachedAICall(cacheKey, ttlSeconds, fn) {
   const cached = cache.get(cacheKey);
@@ -204,9 +265,9 @@ export async function cachedAICall(cacheKey, ttlSeconds, fn) {
   return result;
 }
 
-export const generateText = (prompt, systemPrompt) => aiService.generateText(prompt, systemPrompt);
-export const generateJSON = (prompt, systemPrompt) => aiService.generateJSON(prompt, systemPrompt);
-export const analyzeImage = (base64, prompt) => aiService.generateFromImage(base64, "image/jpeg", prompt);
+export const generateText = (prompt, systemPromptOrOpts) => getProvider().generateText(prompt, systemPromptOrOpts);
+export const generateJSON = (prompt, systemPromptOrOpts) => getProvider().generateJSON(prompt, systemPromptOrOpts);
+export const analyzeImage = (base64, prompt, opts) => getProvider().generateFromImage(base64, opts?.mimeType || "image/jpeg", prompt);
 export const checkRateLimit = (_userId) => ({ allowed: true, remaining: 30 });
 
 export default aiService;

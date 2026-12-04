@@ -15,10 +15,12 @@ import { Ionicons, MaterialCommunityIcons, FontAwesome5 } from '@expo/vector-ico
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
 import ConfettiCannon from 'react-native-confetti-cannon';
+import { safeGoBack } from '../utils/navigation';
 import { COLORS, TYPOGRAPHY, SPACING, RADIUS, SHADOWS } from '../constants/theme';
-import GlassCard from '../components/ui/GlassCard';
-import GradientButton from '../components/ui/GradientButton';
+import Card from '../components/ui/Card';
+import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
+import EmptyState from '../components/ui/EmptyState';
 import {
   createGoalApi,
   fetchMyGoals,
@@ -41,20 +43,13 @@ interface GoalItem {
   aiSuggested?: boolean;
 }
 
-const DEFAULT_GOALS: GoalItem[] = [
-  { _id: '1', title: 'Avoid 8 Cigarettes Today', category: 'Recovery', targetValue: 8, currentValue: 8, unit: 'cigs', isCompleted: true },
-  { _id: '2', title: 'Walk 10,000 Steps on Padyatra', category: 'Fitness', targetValue: 10000, currentValue: 7420, unit: 'steps', isCompleted: false },
-  { _id: '3', title: 'Drink 3.0 Liters of Water', category: 'Health', targetValue: 3, currentValue: 1.75, unit: 'L', isCompleted: false },
-  { _id: '4', title: 'Complete 15-Min Focused Workout', category: 'Fitness', targetValue: 1, currentValue: 1, unit: 'session', isCompleted: true },
-];
-
 export default function GoalsScreen() {
   const router = useRouter();
-  const { userType } = useUser();
+  const { userType, addXP } = useUser();
 
   const [activeTab, setActiveTab] = useState<'active' | 'completed'>('active');
-  const [goals, setGoals] = useState<GoalItem[]>(DEFAULT_GOALS);
-  const [loading, setLoading] = useState(false);
+  const [goals, setGoals] = useState<GoalItem[]>([]);
+  const [loading, setLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newTarget, setNewTarget] = useState('1');
@@ -71,11 +66,17 @@ export default function GoalsScreen() {
     try {
       setLoading(true);
       const res = await fetchMyGoals();
-      if (res?.data?.goals && res.data.goals.length > 0) {
-        setGoals(res.data.goals);
+      const rawGoals = res?.data?.data || res?.data?.goals;
+      if (Array.isArray(rawGoals)) {
+        setGoals(
+          rawGoals.map((g: any) => ({
+            ...g,
+            isCompleted: Boolean(g.isCompleted || g.status === 'completed'),
+          }))
+        );
       }
     } catch (_err) {
-      // Keep default goals
+      Toast.show({ type: 'error', text1: 'Could not load goals', text2: 'Check your connection and retry.' });
     } finally {
       setLoading(false);
     }
@@ -84,30 +85,61 @@ export default function GoalsScreen() {
   const handleToggleGoal = async (goal: GoalItem) => {
     try {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      const isNowCompleted = !goal.isCompleted;
-      const updated = goals.map((g) =>
-        g._id === goal._id
-          ? {
-              ...g,
-              isCompleted: isNowCompleted,
-              currentValue: isNowCompleted ? g.targetValue : 0,
-            }
-          : g
-      );
-      setGoals(updated);
+    } catch (_e) {}
+
+    const isNowCompleted = !goal.isCompleted;
+    const updated = goals.map((g) =>
+      g._id === goal._id
+        ? {
+            ...g,
+            isCompleted: isNowCompleted,
+            currentValue: isNowCompleted ? g.targetValue : 0,
+          }
+        : g
+    );
+    setGoals(updated);
+
+    try {
+      await updateGoalApi(goal._id, {
+        isCompleted: isNowCompleted,
+        currentValue: isNowCompleted ? goal.targetValue : 0,
+      });
 
       if (isNowCompleted) {
         setShowConfetti(true);
         setTimeout(() => setShowConfetti(false), 2500);
-        await earnXPAction(30, 'goal_completed', { goalId: goal._id });
+        const xpRes = await earnXPAction(50, 'goal_completed', { goalId: goal._id });
+        const awarded = xpRes?.data?.data?.xpEarned || 50;
+        addXP(awarded);
         Toast.show({
           type: 'success',
           text1: 'Goal Accomplished! 🎯',
-          text2: `+30 XP awarded for completing "${goal.title}".`,
+          text2: `+${awarded} XP awarded for completing "${goal.title}".`,
         });
       }
+    } catch (_e) {
+      Toast.show({ type: 'error', text1: 'Update Failed', text2: 'Could not update goal on server.' });
+    }
+  };
 
-      await updateGoalApi(goal._id, { isCompleted: isNowCompleted });
+  const handleIncrementGoal = async (goal: GoalItem) => {
+    const nextVal = Math.min(goal.targetValue, (goal.currentValue || 0) + 1);
+    const completedNow = nextVal >= goal.targetValue;
+    setGoals((prev) =>
+      prev.map((g) =>
+        g._id === goal._id ? { ...g, currentValue: nextVal, isCompleted: completedNow } : g
+      )
+    );
+    try {
+      await updateGoalApi(goal._id, { currentValue: nextVal, isCompleted: completedNow });
+      if (completedNow) {
+        setShowConfetti(true);
+        setTimeout(() => setShowConfetti(false), 2500);
+        const xpRes = await earnXPAction(50, 'goal_completed', { goalId: goal._id });
+        const awarded = xpRes?.data?.data?.xpEarned || 50;
+        addXP(awarded);
+        Toast.show({ type: 'success', text1: 'Goal Completed!', text2: `+${awarded} XP earned!` });
+      }
     } catch (_e) {}
   };
 
@@ -115,31 +147,30 @@ export default function GoalsScreen() {
     if (!newTitle.trim()) return;
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    } catch (_e) {}
+    try {
       const goalPayload = {
         title: newTitle.trim(),
-        targetValue: parseInt(newTarget, 10) || 1,
+        targetValue: Math.max(1, parseInt(newTarget, 10) || 1),
         unit: newUnit.trim() || 'session',
-        category: userType === 'non-smoker' ? 'Fitness' : 'Recovery',
+        category: userType === 'non-smoker' ? 'fitness' : 'recovery',
       };
 
       const res = await createGoalApi(goalPayload);
-      const createdGoal = res?.data?.goal || {
-        _id: `g_${Date.now()}`,
-        ...goalPayload,
-        currentValue: 0,
-        isCompleted: false,
-      };
+      const createdGoal = res?.data?.data || res?.data?.goal;
+      if (createdGoal) {
+        setGoals((prev) => [{ ...createdGoal, isCompleted: false }, ...prev]);
+        setModalVisible(false);
+        setNewTitle('');
 
-      setGoals((prev) => [createdGoal, ...prev]);
-      setModalVisible(false);
-      setNewTitle('');
-
-      Toast.show({
-        type: 'success',
-        text1: 'Goal Added! 📝',
-        text2: 'Track your daily progress and earn XP.',
-      });
+        Toast.show({
+          type: 'success',
+          text1: 'Goal Added! 📝',
+          text2: 'Track your daily progress and earn XP.',
+        });
+      }
     } catch (_e) {
+      Toast.show({ type: 'error', text1: 'Create Failed', text2: 'Could not save goal.' });
       setModalVisible(false);
     }
   };
@@ -147,123 +178,42 @@ export default function GoalsScreen() {
   const handleGenerateAiGoals = async () => {
     try {
       setLoadingAi(true);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-
-      const isSmoker = userType !== 'non-smoker';
-      let res: any = null;
       try {
-        res = await runGoalsAgent({ goalsCount: goals.length, userType });
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
       } catch (_e) {}
 
-      const newAnalysis =
-        res?.data?.analysis ||
-        res?.data?.summary ||
-        res?.data?.agentReport?.weeklyGoal ||
-        (isSmoker
-          ? "Your lung capacity and blood oxygenation are recovering rapidly. Cravings defeated today solidify your 4-day clean streak!"
-          : "Your cardiovascular stamina is peaking! Today's micro-goals optimize endurance, clean macros, and recovery.");
+      const res = await runGoalsAgent({ goalsCount: goals.length, userType });
+      const payload = res?.data?.data || res?.data;
+      const newAnalysis = payload?.analysis || payload?.summary;
 
-      setAiAnalysis(newAnalysis);
+      if (newAnalysis) setAiAnalysis(newAnalysis);
 
-      let newGoals: GoalItem[] = [];
-      if (res?.data?.goals && Array.isArray(res?.data?.goals) && res.data.goals.length > 0) {
-        newGoals = res.data.goals.map((g: any, i: number) => ({
+      const serverGoals = payload?.goals;
+      if (Array.isArray(serverGoals) && serverGoals.length > 0) {
+        const mapped: GoalItem[] = serverGoals.map((g: any, i: number) => ({
           _id: g._id || `ai_g_${Date.now()}_${i}`,
           title: g.title,
-          description: g.description || "",
+          description: g.description || '',
           targetValue: g.targetValue || 1,
-          currentValue: 0,
-          unit: g.unit || "session",
-          category: g.category || (isSmoker ? "Recovery" : "Fitness"),
-          isCompleted: false,
+          currentValue: g.currentValue || 0,
+          unit: g.unit || 'session',
+          category: g.category || (userType === 'non-smoker' ? 'fitness' : 'recovery'),
+          isCompleted: Boolean(g.isCompleted || g.status === 'completed'),
           aiSuggested: true,
         }));
+        setGoals((prev) => [...mapped, ...prev]);
+        setShowConfetti(true);
+        setTimeout(() => setShowConfetti(false), 3000);
+        Toast.show({
+          type: 'success',
+          text1: 'Agentic AI Goals Ready',
+          text2: `${mapped.length} tailored missions saved to your tracker.`,
+        });
       } else {
-        if (isSmoker) {
-          newGoals = [
-            {
-              _id: `gen_g_${Date.now()}_1`,
-              title: "Defeat Afternoon Chai Craving with 4-7-8 Breathing",
-              description: "Break conditioned nicotine habit loop",
-              targetValue: 1,
-              currentValue: 0,
-              unit: "session",
-              category: "Recovery",
-              isCompleted: false,
-              aiSuggested: true,
-            },
-            {
-              _id: `gen_g_${Date.now()}_2`,
-              title: "Walk 8,500 Steps on Dandi March Trail",
-              description: "Flush lymphatic metabolites & raise dopamine",
-              targetValue: 8500,
-              currentValue: 0,
-              unit: "steps",
-              category: "Health",
-              isCompleted: false,
-              aiSuggested: true,
-            },
-            {
-              _id: `gen_g_${Date.now()}_3`,
-              title: "Drink 3.0 Liters of Cold Water for Detox",
-              description: "Accelerate kidney clearance of cotinine",
-              targetValue: 3,
-              currentValue: 0,
-              unit: "L",
-              category: "Recovery",
-              isCompleted: false,
-              aiSuggested: true,
-            },
-          ];
-        } else {
-          newGoals = [
-            {
-              _id: `gen_g_${Date.now()}_1`,
-              title: "Crush 40-Min Full-Body Athletic Workout",
-              description: "Build explosive power and core stability",
-              targetValue: 40,
-              currentValue: 0,
-              unit: "mins",
-              category: "Fitness",
-              isCompleted: false,
-              aiSuggested: true,
-            },
-            {
-              _id: `gen_g_${Date.now()}_2`,
-              title: "Conquer 10,000 Steps on Padyatra Trail",
-              description: "Milestone endurance on historic pilgrimage",
-              targetValue: 10000,
-              currentValue: 0,
-              unit: "steps",
-              category: "Endurance",
-              isCompleted: false,
-              aiSuggested: true,
-            },
-            {
-              _id: `gen_g_${Date.now()}_3`,
-              title: "Log 110g Clean Protein (Paneer, Dal, Sattu)",
-              description: "Optimal athletic muscle repair window",
-              targetValue: 110,
-              currentValue: 0,
-              unit: "g",
-              category: "Nutrition",
-              isCompleted: false,
-              aiSuggested: true,
-            },
-          ];
-        }
+        Toast.show({ type: 'info', text1: 'Agent Unavailable', text2: 'Create a custom goal manually.' });
       }
-
-      setGoals((prev) => [...newGoals, ...prev]);
-      setShowConfetti(true);
-      setTimeout(() => setShowConfetti(false), 3000);
-
-      Toast.show({
-        type: 'success',
-        text1: 'AI Goals Synthesized! ⚡',
-        text2: '3 tailored missions generated for your current clean streak.',
-      });
     } catch (_err) {
+      Toast.show({ type: 'error', text1: 'Agent Error', text2: 'Could not synthesize goals right now.' });
     } finally {
       setLoadingAi(false);
     }
@@ -290,7 +240,7 @@ export default function GoalsScreen() {
 
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => safeGoBack()}>
           <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Agentic AI Goal Planner</Text>
@@ -307,7 +257,7 @@ export default function GoalsScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Agentic AI Recalibration Card */}
-        <GlassCard style={styles.aiCard} gradientBorder borderColors={COLORS.gradientPrimary}>
+        <Card accent="primary" style={styles.aiCard}>
           <View style={styles.aiHeader}>
             <View style={[styles.aiIconBox, { backgroundColor: COLORS.primaryGlow }]}>
               <MaterialCommunityIcons name="robot" size={24} color={COLORS.primary} />
@@ -330,7 +280,7 @@ export default function GoalsScreen() {
           </View>
           <Text style={styles.aiText}>
             {aiAnalysis ||
-              "Your Agentic AI continually evaluates your daily check-ins, step trends, and craving logs to recommend high-impact micro-goals."}
+              "Your Agentic AI evaluates your check-ins, step trends, and craving logs to recommend tailored daily goals."}
           </Text>
 
           {/* Prominent Auto-Generate Button */}
@@ -342,10 +292,10 @@ export default function GoalsScreen() {
           >
             <Ionicons name="sparkles" size={16} color={COLORS.bg} />
             <Text style={styles.generateAiBtnText}>
-              {loadingAi ? "Synthesizing Daily Protocol..." : "⚡ Auto-Generate 3 AI Goals (+60 XP)"}
+              {loadingAi ? "Synthesizing Daily Protocol..." : "Auto-Generate 3 AI Goals"}
             </Text>
           </TouchableOpacity>
-        </GlassCard>
+        </Card>
 
         {/* Tab Switcher */}
         <View style={styles.tabsRow}>
@@ -353,7 +303,7 @@ export default function GoalsScreen() {
             style={[styles.tabBtn, activeTab === 'active' && styles.tabBtnActive]}
             onPress={() => {
               setActiveTab('active');
-              Haptics.selectionAsync();
+              try { Haptics.selectionAsync(); } catch (_e) {}
             }}
           >
             <Text style={[styles.tabText, activeTab === 'active' && styles.tabTextActive]}>
@@ -364,7 +314,7 @@ export default function GoalsScreen() {
             style={[styles.tabBtn, activeTab === 'completed' && styles.tabBtnActive]}
             onPress={() => {
               setActiveTab('completed');
-              Haptics.selectionAsync();
+              try { Haptics.selectionAsync(); } catch (_e) {}
             }}
           >
             <Text style={[styles.tabText, activeTab === 'completed' && styles.tabTextActive]}>
@@ -374,11 +324,25 @@ export default function GoalsScreen() {
         </View>
 
         {/* Goals List */}
+        {loading ? (
+          <ActivityIndicator size="large" color={COLORS.primary} style={{ marginVertical: 40 }} />
+        ) : displayedGoals.length === 0 ? (
+          <EmptyState
+            title={activeTab === 'active' ? 'No Active Goals Yet' : 'No Completed Goals Yet'}
+            description={
+              activeTab === 'active'
+                ? 'Tap Auto-Generate AI Goals or + to create your first milestone.'
+                : 'Complete active goals to earn XP and see them here.'
+            }
+            actionLabel={activeTab === 'active' ? 'Add Goal' : undefined}
+            onAction={activeTab === 'active' ? () => setModalVisible(true) : undefined}
+          />
+        ) : (
         <View style={styles.goalsList}>
           {displayedGoals.map((goal) => {
             const ratio = Math.min(1, goal.currentValue / (goal.targetValue || 1));
             return (
-              <GlassCard key={goal._id} style={styles.goalCard}>
+              <Card key={goal._id} style={styles.goalCard}>
                 <TouchableOpacity
                   style={styles.goalRow}
                   activeOpacity={0.8}
@@ -407,6 +371,20 @@ export default function GoalsScreen() {
                       {goal.currentValue} / {goal.targetValue} {goal.unit}
                     </Text>
                   </View>
+                  {!goal.isCompleted && goal.targetValue > 1 && (
+                    <TouchableOpacity
+                      onPress={() => handleIncrementGoal(goal)}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                        borderRadius: RADIUS.sm,
+                        backgroundColor: COLORS.primaryDim,
+                        marginRight: 6,
+                      }}
+                    >
+                      <Text style={{ color: COLORS.primary, fontWeight: '700', fontSize: 12 }}>+1</Text>
+                    </TouchableOpacity>
+                  )}
                   <Badge text={goal.category} variant="primary" size="sm" />
                 </TouchableOpacity>
 
@@ -419,16 +397,17 @@ export default function GoalsScreen() {
                     ]}
                   />
                 </View>
-              </GlassCard>
+              </Card>
             );
           })}
         </View>
+        )}
       </ScrollView>
 
       {/* Add Goal Modal */}
       <Modal visible={modalVisible} transparent animationType="slide">
         <View style={styles.modalOverlay}>
-          <GlassCard style={styles.modalCard} gradientBorder>
+          <Card accent="primary" style={styles.modalCard}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalHeading}>Set a New Micro-Goal</Text>
               <TouchableOpacity onPress={() => setModalVisible(false)}>
@@ -462,13 +441,14 @@ export default function GoalsScreen() {
               />
             </View>
 
-            <GradientButton
-              title="Save & Activate Goal 🎯"
+            <Button
+              title="Save & Activate Goal"
               onPress={handleCreateGoal}
-              colors={COLORS.gradientPrimary}
+              variant="primary"
+              fullWidth
               style={{ marginTop: SPACING.md }}
             />
-          </GlassCard>
+          </Card>
         </View>
       </Modal>
     </SafeAreaView>

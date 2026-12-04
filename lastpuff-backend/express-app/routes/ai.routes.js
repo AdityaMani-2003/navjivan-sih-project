@@ -7,6 +7,7 @@ import {
   analyzeMeal,
   getDailyTip,
 } from "../controllers/aiController.js";
+import { runGoalsAgent } from "../controllers/goalsController.js";
 import { authMiddleware } from "../middlewares/authMiddleware.js";
 
 const router = express.Router();
@@ -18,6 +19,7 @@ router.post("/disease-risk", analyzeRisk);
 router.post("/fitness-plan", generateFitnessPlan);
 router.post("/confidence-script", generateConfidenceScript);
 router.post("/analyze-meal", analyzeMeal);
+router.post("/goals-agent", runGoalsAgent);
 router.get("/daily-tip", getDailyTip);
 router.get("/weekly-summary", (req, res) => {
   res.json({

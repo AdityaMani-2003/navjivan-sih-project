@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   StyleSheet,
@@ -13,10 +14,12 @@ import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
 import { COLORS, TYPOGRAPHY, SPACING, RADIUS } from '../../constants/theme';
-import GlassCard from '../../components/ui/GlassCard';
-import GradientButton from '../../components/ui/GradientButton';
+import Card from '../../components/ui/Card';
+import Button from '../../components/ui/Button';
 import Badge from '../../components/ui/Badge';
-import { fetchXPStats } from '../../services/api';
+import EmptyState from '../../components/ui/EmptyState';
+import { fetchXPStats, fetchRewardsStore, fetchAchievements, redeemStoreReward } from '../../services/api';
+import { safeGoBack } from '../../utils/navigation';
 
 interface AchievementItem {
   id: string;
@@ -37,88 +40,81 @@ interface StoreItem {
   icon: string;
 }
 
-const STORE_ITEMS: StoreItem[] = [
-  {
-    id: 'mb_10',
-    title: '15% Off Whey & Supplements',
-    partner: 'MuscleBlaze',
-    costXP: 250,
-    discount: '15% OFF',
-    category: 'Fitness',
-    icon: 'dumbbell',
-  },
-  {
-    id: 'twt_clean',
-    title: '₹200 Off Clean Energy Bars',
-    partner: 'The Whole Truth',
-    costXP: 300,
-    discount: '₹200 OFF',
-    category: 'Nutrition',
-    icon: 'cookie-bite',
-  },
-  {
-    id: 'cult_pass',
-    title: '7-Day Cult.fit Pass Free',
-    partner: 'Cult.fit',
-    costXP: 600,
-    discount: 'FREE PASS',
-    category: 'Gym',
-    icon: 'running',
-  },
-  {
-    id: 'khadi_organic',
-    title: '20% Off Herbal Wellness',
-    partner: 'Khadi India',
-    costXP: 450,
-    discount: '20% OFF',
-    category: 'Ayurveda',
-    icon: 'leaf',
-  },
-  {
-    id: 'boat_fitness',
-    title: '₹500 Off Smart Activity Band',
-    partner: 'boAt Lifestyle',
-    costXP: 1000,
-    discount: '₹500 OFF',
-    category: 'Wearables',
-    icon: 'watch',
-  },
-];
-
-const ACHIEVEMENTS: AchievementItem[] = [
-  { id: 'first_step', name: 'First Smoke-Free Day', description: 'Survive 24 full hours clean', icon: 'medal', unlocked: true },
-  { id: 'craving_warrior', name: 'Craving Slayer', description: 'Conquer 10 SOS emergencies', icon: 'shield-alt', unlocked: true },
-  { id: 'money_saver', name: 'Piggy Bank Hero', description: 'Save ₹1,000 in cigarette funds', icon: 'coins', unlocked: true },
-  { id: 'week_clean', name: '7-Day Iron Will', description: 'One full week of unbroken recovery', icon: 'fire', unlocked: true },
-  { id: 'padyatra_walker', name: 'Dandi March Pioneer', description: 'Walk 50,000 steps on heritage routes', icon: 'hiking', unlocked: false },
-  { id: 'breathe_master', name: 'Prana Master', description: 'Complete 15 guided breathing sessions', icon: 'lungs', unlocked: false },
-  { id: 'clean_month', name: '30-Day Legend', description: 'Reclaim 100% of vital lung capacity', icon: 'crown', unlocked: false },
-  { id: 'swadeshi_advocate', name: 'Swadeshi Champion', description: 'Redeem 3 Indian brand rewards', icon: 'store', unlocked: false },
-];
-
 export default function RewardsScreen() {
   const router = useRouter();
 
+  const [storeItems, setStoreItems] = useState<StoreItem[]>([]);
+  const [achievements, setAchievements] = useState<AchievementItem[]>([]);
   const [activeTab, setActiveTab] = useState<'achievements' | 'store'>('store');
-  const [xp, setXp] = useState(480);
+  const [loading, setLoading] = useState(true);
+  const [xp, setXp] = useState(0);
   const [level, setLevel] = useState(1);
   const [levelTitle, setLevelTitle] = useState('Smoke-Free Warrior');
+  const [nextLevelXP, setNextLevelXP] = useState(500);
   const [redeemedCode, setRedeemedCode] = useState<string | null>(null);
   const [redeemingItem, setRedeemingItem] = useState<StoreItem | null>(null);
 
-  useEffect(() => {
-    const loadXP = async () => {
-      try {
-        const res = await fetchXPStats();
-        if (res?.data) {
-          setXp(res.data.xp || 480);
-          setLevel(res.data.level || 1);
-          setLevelTitle(res.data.levelName || 'Smoke-Free Warrior');
+  const loadRewardsData = useCallback(async () => {
+    try {
+      setLoading(true);
+      const [xpRes, storeRes, achRes] = await Promise.allSettled([
+        fetchXPStats(),
+        fetchRewardsStore(),
+        fetchAchievements(),
+      ]);
+
+      if (xpRes.status === 'fulfilled' && xpRes.value?.data) {
+        const d = xpRes.value.data?.data || xpRes.value.data;
+        setXp(d.xp ?? 0);
+        setLevel(d.level ?? 1);
+        setLevelTitle(d.levelName || 'Smoke-Free Warrior');
+        if (d.nextLevel?.minXP) setNextLevelXP(d.nextLevel.minXP);
+      }
+
+      if (storeRes.status === 'fulfilled' && storeRes.value?.data) {
+        const payload = storeRes.value.data?.data || storeRes.value.data;
+        const items = payload?.items || (Array.isArray(payload) ? payload : []);
+        if (Array.isArray(items)) {
+          setStoreItems(
+            items.map((i: any) => ({
+              id: i.id || i._id,
+              title: i.name || i.title,
+              partner: i.category || 'Swadeshi',
+              costXP: i.xpCost || i.costXP || 500,
+              discount: i.description?.slice(0, 22) || 'REWARD',
+              category: i.category || 'General',
+              icon: i.category === 'fitness' ? 'dumbbell' : i.category === 'partner' ? 'store' : 'gift',
+            }))
+          );
         }
-      } catch (_e) {}
-    };
-    loadXP();
+      }
+
+      if (achRes.status === 'fulfilled' && achRes.value?.data) {
+        const payload = achRes.value.data?.data || achRes.value.data;
+        const achs = payload?.achievements || (Array.isArray(payload) ? payload : []);
+        if (Array.isArray(achs)) {
+          setAchievements(
+            achs.map((a: any) => ({
+              id: a.id,
+              name: a.name,
+              description: a.description,
+              icon: a.icon || 'medal',
+              unlocked: Boolean(a.unlocked),
+              unlockedAt: a.unlockedAt,
+            }))
+          );
+        }
+      }
+    } catch (_e) {
+      Toast.show({ type: 'error', text1: 'Failed to load rewards', text2: 'Pull down or tap retry.' });
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    loadRewardsData();
+  }, [loadRewardsData]);
 
   const handleRedeem = async (item: StoreItem) => {
     if (xp < item.costXP) {
@@ -131,24 +127,44 @@ export default function RewardsScreen() {
     }
 
     try {
+      const res = await redeemStoreReward(item.id);
+      const data = res.data?.data || res.data;
       try {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } catch (_e) {}
-      const code = `NAVJIVAN-${item.partner.substring(0, 3).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
-      setXp((prev) => prev - item.costXP);
+      const code = data?.couponCode || data?.code;
+      if (!code) {
+        throw new Error('Server did not return a voucher code.');
+      }
+      if (data?.remainingXP !== undefined) {
+        setXp(data.remainingXP);
+      } else {
+        setXp((prev) => Math.max(0, prev - item.costXP));
+      }
       setRedeemingItem(item);
       setRedeemedCode(code);
-    } catch (_e) {}
+      Toast.show({
+        type: 'success',
+        text1: 'Reward Redeemed!',
+        text2: `Your voucher code is ready: ${code}`,
+      });
+    } catch (err: any) {
+      const msg = err.response?.data?.error?.message || err.message || 'Failed to redeem coupon';
+      Toast.show({
+        type: 'error',
+        text1: 'Redemption Failed',
+        text2: msg,
+      });
+    }
   };
 
-  const nextLevelXP = level === 1 ? 500 : level === 2 ? 1500 : 3500;
-  const progressPercent = Math.min(100, Math.round((xp / nextLevelXP) * 100));
+  const progressPercent = Math.min(100, Math.round((xp / Math.max(1, nextLevelXP)) * 100));
 
   return (
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => safeGoBack()}>
           <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Swadeshi Rewards & XP</Text>
@@ -163,7 +179,7 @@ export default function RewardsScreen() {
         showsVerticalScrollIndicator={false}
       >
         {/* Level Card */}
-        <GlassCard style={styles.levelCard} gradientBorder>
+        <Card accent="primary" style={styles.levelCard}>
           <View style={styles.levelHeader}>
             <View style={[styles.levelIconBox, { backgroundColor: COLORS.primaryGlow }]}>
               <Ionicons name="trophy" size={28} color={COLORS.primary} />
@@ -182,7 +198,7 @@ export default function RewardsScreen() {
           <Text style={styles.levelSub}>
             {xp} / {nextLevelXP} XP to Level {level + 1}
           </Text>
-        </GlassCard>
+        </Card>
 
         {/* Tab Switcher */}
         <View style={styles.tabsRow}>
@@ -214,13 +230,25 @@ export default function RewardsScreen() {
           </TouchableOpacity>
         </View>
 
+        {loading ? (
+          <ActivityIndicator size="large" color={COLORS.primary} style={{ marginVertical: 40 }} />
+        ) : (
+        <>
         {/* Store Tab */}
         {activeTab === 'store' && (
+          storeItems.length === 0 ? (
+            <EmptyState
+              title="Store Unavailable"
+              description="Could not load partner rewards right now."
+              actionLabel="Retry"
+              onAction={loadRewardsData}
+            />
+          ) : (
           <View style={styles.storeGrid}>
-            {STORE_ITEMS.map((item) => {
+            {storeItems.map((item) => {
               const canAfford = xp >= item.costXP;
               return (
-                <GlassCard key={item.id} style={styles.storeItemCard}>
+                <Card key={item.id} style={styles.storeItemCard}>
                   <View style={styles.storeHeader}>
                     <View style={[styles.storeIconBox, { backgroundColor: COLORS.surfaceElevated }]}>
                       <FontAwesome5 name={item.icon as any} size={20} color={COLORS.primary} />
@@ -250,29 +278,34 @@ export default function RewardsScreen() {
                       </Text>
                     </TouchableOpacity>
                   </View>
-                </GlassCard>
+                </Card>
               );
             })}
           </View>
+          )
         )}
 
         {/* Achievements Tab */}
         {activeTab === 'achievements' && (
+          achievements.length === 0 ? (
+            <EmptyState
+              title="No Achievements Loaded"
+              description="Complete tasks and check-ins to unlock badges."
+              actionLabel="Retry"
+              onAction={loadRewardsData}
+            />
+          ) : (
           <View style={styles.achievementsGrid}>
-            {ACHIEVEMENTS.map((ach) => (
-              <GlassCard
+            {achievements.map((ach) => (
+              <Card
                 key={ach.id}
                 style={{
                   ...styles.achCard,
-                  ...(ach.unlocked ? {} : { opacity: 0.5 }),
+                  ...(ach.unlocked ? {} : { opacity: 0.55 }),
                 }}
               >
                 <View style={[styles.achIconBox, { backgroundColor: ach.unlocked ? COLORS.primaryGlow : COLORS.surfaceElevated }]}>
-                  <FontAwesome5
-                    name={ach.icon as any}
-                    size={22}
-                    color={ach.unlocked ? COLORS.primary : COLORS.textMuted}
-                  />
+                  <Text style={{ fontSize: 22 }}>{ach.icon && ach.icon.length <= 4 ? ach.icon : "🏅"}</Text>
                 </View>
                 <Text style={styles.achName}>{ach.name}</Text>
                 <Text style={styles.achDesc}>{ach.description}</Text>
@@ -285,16 +318,19 @@ export default function RewardsScreen() {
                     <Text style={styles.lockedText}>LOCKED 🔒</Text>
                   </View>
                 )}
-              </GlassCard>
+              </Card>
             ))}
           </View>
+          )
+        )}
+        </>
         )}
       </ScrollView>
 
       {/* Redeemed Coupon Modal */}
       <Modal visible={!!redeemedCode} transparent animationType="fade">
         <View style={styles.modalOverlay}>
-          <GlassCard style={styles.modalCard} gradientBorder>
+          <Card accent="primary" style={styles.modalCard}>
             <Text style={{ fontSize: 50, marginBottom: 8 }}>🎁</Text>
             <Text style={styles.modalHeading}>Coupon Unlocked!</Text>
             <Text style={styles.modalSub}>
@@ -305,12 +341,13 @@ export default function RewardsScreen() {
               <Text style={styles.codeText}>{redeemedCode}</Text>
             </View>
 
-            <GradientButton
-              title="Done 🎉"
+            <Button
+              title="Done"
               onPress={() => setRedeemedCode(null)}
-              colors={COLORS.gradientPrimary}
+              variant="primary"
+              fullWidth
             />
-          </GlassCard>
+          </Card>
         </View>
       </Modal>
     </SafeAreaView>

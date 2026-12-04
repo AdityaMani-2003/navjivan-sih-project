@@ -14,6 +14,8 @@ import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
 import { AuthContext } from '../context/AuthContext';
 import { updateProfile } from '../services/api';
+import { safeGoBack } from '../utils/navigation';
+import { COLORS, RADIUS } from '../constants/theme';
 
 export default function EditProfileScreen() {
   const router = useRouter();
@@ -56,8 +58,9 @@ export default function EditProfileScreen() {
       };
 
       const res = await updateProfile(payload);
-      if (res?.data?.user) {
-        await updateUser(res.data.user);
+      const updatedUser = res?.data?.data || res?.data?.user;
+      if (updatedUser) {
+        await updateUser(updatedUser);
       } else {
         await updateUser(payload);
       }
@@ -68,26 +71,18 @@ export default function EditProfileScreen() {
 
       Toast.show({
         type: 'success',
-        text1: 'Profile updated ✅',
-        text2: 'Your health targets have been updated.',
+        text1: 'Profile updated',
+        text2: 'Your health targets have been saved.',
       });
 
-      router.back();
+      safeGoBack();
     } catch (err: any) {
       console.error('Profile update error:', err);
-      // Still update local context optimistically
-      await updateUser({
-        name: name.trim(),
-        age: age ? Number(age) : undefined,
-        heightCm: heightCm ? Number(heightCm) : undefined,
-        weightKg: weightKg ? Number(weightKg) : undefined,
-        plan,
-      });
       Toast.show({
-        type: 'success',
-        text1: 'Profile updated ✅',
+        type: 'error',
+        text1: 'Update failed',
+        text2: 'Could not save profile changes. Check your connection.',
       });
-      router.back();
     } finally {
       setSaving(false);
     }
@@ -97,8 +92,8 @@ export default function EditProfileScreen() {
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Ionicons name="chevron-back" size={28} color="#39FF14" />
+        <TouchableOpacity onPress={() => safeGoBack()} style={styles.backBtn}>
+          <Ionicons name="chevron-back" size={28} color={COLORS.primary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Edit Profile</Text>
         <TouchableOpacity onPress={handleSave} disabled={saving} style={styles.saveHeaderBtn}>
@@ -248,7 +243,7 @@ export default function EditProfileScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: COLORS.bg,
   },
   header: {
     flexDirection: 'row',
@@ -257,24 +252,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#1A1A1A',
+    borderBottomColor: COLORS.border,
   },
   backBtn: {
     padding: 4,
   },
   headerTitle: {
-    color: '#FFFFFF',
+    color: COLORS.textPrimary,
     fontSize: 18,
     fontWeight: '700',
   },
   saveHeaderBtn: {
     paddingHorizontal: 12,
     paddingVertical: 6,
-    backgroundColor: '#39FF14',
-    borderRadius: 8,
+    backgroundColor: COLORS.primary,
+    borderRadius: RADIUS.sm,
   },
   saveHeaderText: {
-    color: '#000000',
+    color: COLORS.textInverse,
     fontWeight: '700',
     fontSize: 13,
   },
@@ -286,18 +281,18 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   label: {
-    color: '#CCCCCC',
+    color: COLORS.textSecondary,
     fontSize: 14,
     fontWeight: '600',
     marginBottom: 8,
   },
   input: {
-    backgroundColor: '#121212',
-    borderColor: '#262626',
-    borderWidth: 1.5,
-    borderRadius: 12,
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
     padding: 14,
-    color: '#FFFFFF',
+    color: COLORS.textPrimary,
     fontSize: 15,
   },
   rowInputs: {
@@ -314,37 +309,34 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: '#161616',
-    borderColor: '#262626',
-    borderWidth: 1.5,
-    borderRadius: 12,
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.border,
+    borderWidth: 1,
+    borderRadius: RADIUS.md,
     paddingVertical: 14,
   },
   planBtnActive: {
-    backgroundColor: '#39FF14',
-    borderColor: '#39FF14',
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
   planBtnText: {
-    color: '#888888',
+    color: COLORS.textSecondary,
     fontSize: 13,
     fontWeight: '700',
   },
   planBtnTextActive: {
-    color: '#000000',
+    color: COLORS.textInverse,
   },
   bottomSaveBtn: {
-    backgroundColor: '#39FF14',
+    backgroundColor: COLORS.primary,
     paddingVertical: 16,
-    borderRadius: 14,
+    borderRadius: RADIUS.md,
     alignItems: 'center',
     marginTop: 20,
     marginBottom: 40,
-    shadowColor: '#39FF14',
-    shadowOpacity: 0.3,
-    shadowRadius: 10,
   },
   bottomSaveBtnText: {
-    color: '#000000',
+    color: COLORS.textInverse,
     fontSize: 16,
     fontWeight: '700',
   },

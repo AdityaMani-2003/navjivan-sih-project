@@ -15,8 +15,8 @@ import * as Location from 'expo-location';
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { useUser, UserType } from '../../context/UserContext';
 import { COLORS, TYPOGRAPHY, SPACING, RADIUS, SHADOWS } from '../../constants/theme';
-import GlassCard from '../../components/ui/GlassCard';
-import GradientButton from '../../components/ui/GradientButton';
+import Card from '../../components/ui/Card';
+import Button from '../../components/ui/Button';
 
 const { width } = Dimensions.get('window');
 
@@ -147,7 +147,7 @@ export default function OnboardingScreen() {
             </Text>
 
             <View style={styles.featureGrid}>
-              <GlassCard style={styles.featureCard}>
+              <Card style={styles.featureCard}>
                 <View style={[styles.iconWrapper, { backgroundColor: COLORS.primaryGlow }]}>
                   <MaterialCommunityIcons name="robot" size={24} color={COLORS.primary} />
                 </View>
@@ -155,9 +155,9 @@ export default function OnboardingScreen() {
                 <Text style={styles.featureDesc}>
                   Real-time intelligent recommendations, risk assessments, and 24/7 craving guidance.
                 </Text>
-              </GlassCard>
+              </Card>
 
-              <GlassCard style={styles.featureCard}>
+              <Card style={styles.featureCard}>
                 <View style={[styles.iconWrapper, { backgroundColor: COLORS.secondaryGlow }]}>
                   <FontAwesome5 name="hiking" size={20} color={COLORS.secondary} />
                 </View>
@@ -165,7 +165,7 @@ export default function OnboardingScreen() {
                 <Text style={styles.featureDesc}>
                   Walk historical Indian routes, earn XP, unlock achievements and brand discounts.
                 </Text>
-              </GlassCard>
+              </Card>
             </View>
           </View>
         )}
@@ -265,7 +265,7 @@ export default function OnboardingScreen() {
             </Text>
 
             {/* Notifications */}
-            <GlassCard style={styles.permissionCard}>
+            <Card style={styles.permissionCard}>
               <View style={styles.permissionRow}>
                 <View style={[styles.iconWrapper, { backgroundColor: COLORS.primaryGlow }]}>
                   <Ionicons name="notifications" size={22} color={COLORS.primary} />
@@ -293,10 +293,10 @@ export default function OnboardingScreen() {
                   </Text>
                 </TouchableOpacity>
               </View>
-            </GlassCard>
+            </Card>
 
             {/* Location */}
-            <GlassCard style={styles.permissionCard}>
+            <Card style={styles.permissionCard}>
               <View style={styles.permissionRow}>
                 <View style={[styles.iconWrapper, { backgroundColor: COLORS.secondaryGlow }]}>
                   <Ionicons name="location" size={22} color={COLORS.secondary} />
@@ -324,7 +324,7 @@ export default function OnboardingScreen() {
                   </Text>
                 </TouchableOpacity>
               </View>
-            </GlassCard>
+            </Card>
           </View>
         )}
 
@@ -341,13 +341,8 @@ export default function OnboardingScreen() {
               We'll now ask a few quick questions to calibrate your AI models, baseline stats, and milestones.
             </Text>
 
-            <GlassCard
-              gradientBorder
-              borderColors={
-                selectedType === 'non-smoker'
-                  ? COLORS.gradientSecondary
-                  : COLORS.gradientPrimary
-              }
+            <Card
+              accent={selectedType === 'non-smoker' ? 'secondary' : 'primary'}
               style={{ marginTop: SPACING.md }}
             >
               <View style={{ alignItems: 'center', paddingVertical: SPACING.md }}>
@@ -377,7 +372,7 @@ export default function OnboardingScreen() {
                   Takes ~60 seconds to configure your personalized dashboard.
                 </Text>
               </View>
-            </GlassCard>
+            </Card>
           </View>
         )}
       </ScrollView>
@@ -394,14 +389,11 @@ export default function OnboardingScreen() {
         )}
 
         <View style={{ flex: 1, maxWidth: 200 }}>
-          <GradientButton
+          <Button
             title={step === 4 ? 'Personalize →' : 'Continue'}
-            colors={
-              selectedType === 'non-smoker'
-                ? COLORS.gradientSecondary
-                : COLORS.gradientPrimary
-            }
+            variant={selectedType === 'non-smoker' ? 'secondary' : 'primary'}
             onPress={handleNext}
+            fullWidth
           />
         </View>
       </View>

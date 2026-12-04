@@ -16,7 +16,7 @@ import { COLORS, TYPOGRAPHY, SPACING, RADIUS, SHADOWS } from '../constants/theme
 
 export default function SplashScreen() {
   const router = useRouter();
-  const { token, loading } = useAuth();
+  const { token, user, loading } = useAuth();
 
   const logoScale = useSharedValue(0.8);
   const logoOpacity = useSharedValue(0);
@@ -42,19 +42,28 @@ export default function SplashScreen() {
     const timer = setTimeout(async () => {
       if (loading) return;
 
-      const onboardingComplete = await AsyncStorage.getItem('onboarding_complete');
+      const storedOnboarding = await AsyncStorage.getItem('onboarding_complete');
+      const onboardingComplete = typeof user?.onboardingComplete === 'boolean'
+        ? user.onboardingComplete
+        : storedOnboarding === 'true';
 
       if (!token) {
         router.replace('/auth/login');
       } else if (!onboardingComplete) {
-        router.replace('/onboarding' as any);
+        const nextOnboardingRoute = user?.userType === 'smoker'
+          ? '/onboarding/smoker-questionnaire'
+          : user?.userType === 'non-smoker'
+            ? '/onboarding/fitness-questionnaire'
+            : '/onboarding/smoking-status';
+        router.replace(nextOnboardingRoute as any);
       } else {
+        await AsyncStorage.setItem('onboarding_complete', 'true');
         router.replace('/(tabs)');
       }
     }, 1800);
 
     return () => clearTimeout(timer);
-  }, [loading, token]);
+  }, [loading, token, user]);
 
   const logoAnimatedStyle = useAnimatedStyle(() => ({
     opacity: logoOpacity.value,

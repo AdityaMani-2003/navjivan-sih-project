@@ -4,7 +4,7 @@ import { Platform } from "react-native";
 // NOTE: expo-notifications is NOT imported statically because it throws
 // immediately in Expo Go SDK 53+. We use dynamic import() below instead.
 import Constants, { ExecutionEnvironment } from "expo-constants";
-import { setAuthToken, updateProfile } from "../services/api";
+import { getMe, setAuthToken, updateProfile } from "../services/api";
 
 // ─── Types ──────────────────────────────────────────────────
 export type UserType = "smoker" | "non-smoker";
@@ -24,7 +24,8 @@ interface UserData {
   level?: number;
   subscriptionTier?: "free" | "premium" | "elite";
   onboardingComplete?: boolean;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any — backend may add fields we haven't typed yet
+  // Backend may add fields that are not typed here yet.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   [key: string]: any;
 }
 
@@ -108,6 +109,23 @@ export const AuthProvider: React.FC<Props> = ({ children }) => {
           setTokenValue(savedToken);
           setAuthToken(savedToken);
           registerPushNotification();
+
+          // Rehydrate authoritative user state from server DB (onboardingComplete, userType, streak, xp)
+          try {
+            const meRes = await getMe();
+            const serverUser = meRes.data?.data || meRes.data?.user;
+            if (serverUser && serverUser._id) {
+              setUser(serverUser);
+              await AsyncStorage.setItem("user", JSON.stringify(serverUser));
+              if (serverUser.onboardingComplete) {
+                await AsyncStorage.setItem("onboarding_complete", "true");
+              } else {
+                await AsyncStorage.removeItem("onboarding_complete");
+              }
+            }
+          } catch (_err) {
+            // Keep cached user if offline; 401 refresh interceptor handles expired tokens
+          }
         } else {
           setUser(null);
           setTokenValue(null);
@@ -135,6 +153,13 @@ export const AuthProvider: React.FC<Props> = ({ children }) => {
 
     await AsyncStorage.setItem("user", JSON.stringify(userData));
     await AsyncStorage.setItem("token", userToken);
+    if (typeof userData.onboardingComplete === "boolean") {
+      if (userData.onboardingComplete) {
+        await AsyncStorage.setItem("onboarding_complete", "true");
+      } else {
+        await AsyncStorage.removeItem("onboarding_complete");
+      }
+    }
     if (refreshToken) {
       await AsyncStorage.setItem("refreshToken", refreshToken);
     }
@@ -151,7 +176,15 @@ export const AuthProvider: React.FC<Props> = ({ children }) => {
 
   // Handle logout — Clear data & remove token from axios
   const logout = async () => {
-    await AsyncStorage.multiRemove(["token", "user", "refreshToken"]);
+    await AsyncStorage.multiRemove([
+      "token",
+      "user",
+      "refreshToken",
+      "onboarding_complete",
+      "navjivan_user_profile",
+      "navjivan_user_type",
+      "navjivan_smoker_questionnaire_draft",
+    ]);
     setTokenValue(null);
     setUser(null);
     setAuthToken(null);

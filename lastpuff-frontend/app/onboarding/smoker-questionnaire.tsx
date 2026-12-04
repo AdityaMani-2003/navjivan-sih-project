@@ -15,6 +15,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ArrowLeft, CheckCircle2, Circle } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import API from "../../services/api";
+import { safeGoBack } from "../../utils/navigation";
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from "../../constants/theme";
 import Button from "../../components/ui/Button";
 import Chip from "../../components/ui/Chip";
@@ -123,7 +124,7 @@ export default function SmokerQuestionnaireScreen() {
     if (section > 1) {
       setSection((prev) => prev - 1);
     } else {
-      router.back();
+      safeGoBack('/onboarding');
     }
   };
 
@@ -145,8 +146,7 @@ export default function SmokerQuestionnaireScreen() {
       }
     } catch (err: any) {
       console.error("Submit error:", err);
-      // Even if offline, navigate to recommendation loading
-      router.replace("/onboarding/recommendation-loading" as any);
+      setErrorMessage("Your answers could not be saved. Check your connection and try again.");
     } finally {
       setIsSubmitting(false);
     }

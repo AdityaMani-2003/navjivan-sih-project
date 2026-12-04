@@ -23,6 +23,7 @@ import { COLORS, TYPOGRAPHY, SPACING, RADIUS, SHADOW } from '../../constants/the
 import Button from '../../components/ui/Button';
 import Card from '../../components/ui/Card';
 import api from '../../services/api';
+import { safeGoBack } from '../../utils/navigation';
 import { useUser } from '../../context/UserContext';
 
 const { width, height } = Dimensions.get('window');
@@ -138,9 +139,10 @@ export default function BubbleBurstGame() {
     if (!xpAwarded) {
       setXpAwarded(true);
       try {
-        await api.post('/api/v1/gamification/xp', {
+        await api.post('/api/v1/rewards/earn-xp', {
+          action: 'game_completed',
           amount: 15,
-          reason: 'Bubble burst craving distraction completed',
+          description: 'Bubble burst craving distraction completed',
         });
         addXP(15);
       } catch (err) {
@@ -188,7 +190,7 @@ export default function BubbleBurstGame() {
       {/* Top Header */}
       <View style={styles.header}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack('/sos')}
           style={styles.backButton}
           accessibilityRole="button"
           accessibilityLabel="Back to SOS"
@@ -325,7 +327,7 @@ export default function BubbleBurstGame() {
                 variant="outline"
                 size="lg"
                 fullWidth
-                onPress={() => router.back()}
+                onPress={() => safeGoBack('/sos')}
               />
             </View>
           </Card>

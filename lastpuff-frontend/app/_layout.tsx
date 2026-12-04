@@ -1,4 +1,3 @@
-import { DarkTheme, ThemeProvider } from '@react-navigation/native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useState } from 'react';
@@ -9,21 +8,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthProvider, useAuth } from '../context/AuthContext';
 import { UserProvider, useUser } from '../context/UserContext';
 import { COLORS, RADIUS } from '../constants/theme';
+import { flushQueue } from '../services/offlineQueue';
 import '../tasks/geofencingTask';
-
-// Custom dark theme for LastPuff × Navjivan
-const NavjivanTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    primary: COLORS.primary,
-    background: COLORS.bg,
-    card: COLORS.surface,
-    text: COLORS.textPrimary,
-    border: COLORS.surfaceBorder,
-    notification: COLORS.primary,
-  },
-};
 
 // Premium dark SaaS toast configuration
 const toastConfig: ToastConfig = {
@@ -76,7 +62,7 @@ const toastConfig: ToastConfig = {
 };
 
 function ProtectedNavigation() {
-  const { token, loading } = useAuth();
+  const { user, token, loading } = useAuth();
   const segments = useSegments();
   const router = useRouter();
   const [_checkedOnboarding, setCheckedOnboarding] = useState(false);
@@ -88,26 +74,42 @@ function ProtectedNavigation() {
     const checkRoute = async () => {
       const segList = (segments || []) as string[];
       const inAuthGroup = segList[0] === 'auth';
+      const inOnboardingGroup = segList[0] === 'onboarding';
       const onSplash = segList[0] === 'splash';
-      const onOnboarding = segList[0] === 'onboarding';
 
       if (!token && !inAuthGroup && !onSplash) {
         // Not logged in → force to login
         router.replace('/auth/login');
-      } else if (token && (inAuthGroup || segList.length === 0)) {
-        // Logged in: check if user finished onboarding
-        const onboardingDone = await AsyncStorage.getItem('onboarding_complete');
-        if (!onboardingDone) {
-          router.replace('/onboarding' as any);
-        } else {
+      } else if (token) {
+        const storedOnboarding = await AsyncStorage.getItem('onboarding_complete');
+        const hasServerOnboardingState = typeof user?.onboardingComplete === 'boolean';
+        const onboardingDone = hasServerOnboardingState
+          ? user.onboardingComplete === true
+          : storedOnboarding === 'true';
+
+        if (hasServerOnboardingState && !onboardingDone && storedOnboarding) {
+          await AsyncStorage.removeItem('onboarding_complete');
+        }
+
+        if (!onboardingDone && !inOnboardingGroup) {
+          const nextOnboardingRoute =
+            user?.userType === 'smoker'
+              ? '/onboarding/smoker-questionnaire'
+              : user?.userType === 'non-smoker'
+                ? '/onboarding/fitness-questionnaire'
+                : '/onboarding/smoking-status';
+          router.replace(nextOnboardingRoute as any);
+        } else if (onboardingDone && (inAuthGroup || onSplash || segList.length === 0)) {
+          if (storedOnboarding !== 'true') await AsyncStorage.setItem('onboarding_complete', 'true');
           router.replace('/(tabs)');
         }
+        flushQueue().catch(() => {});
       }
       setCheckedOnboarding(true);
     };
 
     checkRoute();
-  }, [loading, token, segments]);
+  }, [loading, token, user, segments]);
 
   // 🌓 While loading from storage, show clean dark loader
   if (loading) {
@@ -158,8 +160,7 @@ function ProtectedNavigation() {
       <Stack.Screen name="games/focus-flow" options={{ presentation: 'fullScreenModal' }} />
 
       {/* Fitness & Wellness Feature Screens */}
-      <Stack.Screen name="fitness-plans" />
-      <Stack.Screen name="athlete-training" />
+      <Stack.Screen name="fitness" />
       <Stack.Screen name="padyatra" />
       <Stack.Screen name="nutrition" />
       <Stack.Screen name="mental-health" />
@@ -169,9 +170,7 @@ function ProtectedNavigation() {
       <Stack.Screen name="chatbot" />
       <Stack.Screen name="rewards/index" />
       <Stack.Screen name="rewards/partners" />
-      <Stack.Screen name="subscription" options={{ presentation: 'modal' }} />
       <Stack.Screen name="edit-profile" />
-      <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
     </Stack>
   );
 }
@@ -180,11 +179,9 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <UserProvider>
-        <ThemeProvider value={NavjivanTheme}>
-          <ProtectedNavigation />
-          <StatusBar style="light" />
-          <Toast config={toastConfig} />
-        </ThemeProvider>
+        <ProtectedNavigation />
+        <StatusBar style="light" />
+        <Toast config={toastConfig} />
       </UserProvider>
     </AuthProvider>
   );

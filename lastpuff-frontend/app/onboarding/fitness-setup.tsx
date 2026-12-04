@@ -22,6 +22,7 @@ import { updateProfile } from '../../services/api';
 import { COLORS, TYPOGRAPHY, SPACING, RADIUS, SHADOWS } from '../../constants/theme';
 import GlassCard from '../../components/ui/GlassCard';
 import GradientButton from '../../components/ui/GradientButton';
+import { safeGoBack } from '../../utils/navigation';
 
 const FITNESS_GOALS: { id: FitnessGoal; title: string; desc: string; icon: string }[] = [
   {
@@ -157,7 +158,7 @@ export default function FitnessSetupScreen() {
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => safeGoBack('/onboarding')}>
           <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Fitness & Wellness Setup</Text>

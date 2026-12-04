@@ -56,19 +56,19 @@ export const flushQueue = async (): Promise<number> => {
       try {
         switch (action.type) {
           case 'LOG_CRAVING':
-            await API.post('/api/sos/log-craving', action.payload);
+            await API.post('/api/v1/progress/craving', action.payload);
             break;
           case 'SYNC_STEPS':
-            await API.post('/api/steps/sync', action.payload);
+            await API.post('/api/v1/steps/sync', action.payload);
             break;
           case 'LOG_MEAL':
-            await API.post('/api/nutrition/log', action.payload);
+            await API.post('/api/v1/nutrition/log', action.payload);
             break;
           case 'UPDATE_GOAL':
-            await API.patch(`/api/goals/${action.payload.id}`, action.payload.data);
+            await API.patch(`/api/v1/goals/${action.payload.id}`, action.payload.data);
             break;
           case 'EARN_XP':
-            await API.post('/api/rewards/earn-xp', action.payload);
+            await API.post('/api/v1/rewards/earn-xp', action.payload);
             break;
         }
         processedCount++;

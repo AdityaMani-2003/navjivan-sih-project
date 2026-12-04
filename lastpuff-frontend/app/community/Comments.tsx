@@ -13,7 +13,7 @@ import {
   Platform,
   Pressable,
 } from "react-native";
-import { LPColors } from "../../constants/theme";
+import { COLORS } from "../../constants/theme";
 import { AuthContext } from "../../context/AuthContext";
 import {
   fetchComments,
@@ -34,8 +34,8 @@ export default function CommentsScreen() {
   const loadComments = async () => {
     try {
       const res = await fetchComments(postId!);
-      const data = res.data as { comments: any[] };
-      setComments(data.comments);
+      const data = res.data as any;
+      setComments(data?.comments || data?.data || []);
     } catch (err) {
       console.log("Comments load error:", err);
     }
@@ -54,7 +54,7 @@ export default function CommentsScreen() {
   };
 
   const handleDelete = async (commentId: string) => {
-    await deleteComment(commentId);
+    await deleteComment(commentId, postId);
     loadComments();
   };
 
@@ -87,11 +87,11 @@ export default function CommentsScreen() {
               renderItem={({ item }) => (
                 <View style={styles.commentBox}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.author}>{item.author.name}</Text>
+                    <Text style={styles.author}>{item.author?.name || "Member"}</Text>
                     <Text style={styles.content}>{item.content}</Text>
                   </View>
 
-                  {item.author._id === user?._id && (
+                  {item.author?._id === user?._id && (
                     <TouchableOpacity onPress={() => handleDelete(item._id)}>
                       <Text style={styles.delete}>Delete</Text>
                     </TouchableOpacity>
@@ -103,7 +103,7 @@ export default function CommentsScreen() {
             <View style={styles.inputContainer}>
               <TextInput
                 placeholder="Write a comment..."
-                placeholderTextColor={LPColors.gray}
+                placeholderTextColor={COLORS.textMuted}
                 value={input}
                 onChangeText={setInput}
                 style={styles.input}
@@ -123,44 +123,46 @@ export default function CommentsScreen() {
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.55)",
+    backgroundColor: "rgba(0,0,0,0.65)",
     justifyContent: "flex-end",
   },
   modal: {
-    backgroundColor: LPColors.card,
+    backgroundColor: COLORS.surface,
     height: "70%",
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     padding: 16,
+    borderTopWidth: 1,
+    borderColor: COLORS.border,
   },
   header: { flexDirection: "row", justifyContent: "space-between", marginBottom: 10 },
-  title: { color: LPColors.neon, fontSize: 18, fontWeight: "700" },
-  close: { color: "#fff", fontSize: 22 },
+  title: { color: COLORS.textPrimary, fontSize: 18, fontWeight: "700" },
+  close: { color: COLORS.textSecondary, fontSize: 22 },
 
   commentBox: {
-    backgroundColor: LPColors.bg,
-    padding: 10,
+    backgroundColor: COLORS.surfaceRaised,
+    padding: 12,
     borderRadius: 10,
     marginBottom: 10,
     flexDirection: "row",
   },
-  author: { color: LPColors.neon, fontWeight: "700", marginBottom: 2 },
-  content: { color: "#fff" },
-  delete: { color: "red", fontSize: 12, paddingLeft: 10 },
+  author: { color: COLORS.primary, fontWeight: "700", marginBottom: 2 },
+  content: { color: COLORS.textPrimary },
+  delete: { color: COLORS.danger, fontSize: 12, paddingLeft: 10 },
 
   inputContainer: {
     flexDirection: "row",
-    backgroundColor: "#111",
+    backgroundColor: COLORS.surfaceRaised,
     padding: 10,
     borderRadius: 10,
     marginTop: 10,
   },
-  input: { flex: 1, color: "#fff", paddingHorizontal: 10 },
+  input: { flex: 1, color: COLORS.textPrimary, paddingHorizontal: 10 },
   sendBtn: {
-    backgroundColor: LPColors.neon,
+    backgroundColor: COLORS.primary,
     justifyContent: "center",
     paddingHorizontal: 14,
     borderRadius: 8,
   },
-  sendTxt: { color: "#000", fontWeight: "700" },
+  sendTxt: { color: COLORS.textInverse, fontWeight: "700" },
 });

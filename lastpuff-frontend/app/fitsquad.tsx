@@ -15,6 +15,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import Toast from "react-native-toast-message";
+import { safeGoBack } from "../utils/navigation";
+import { getErrorMessage } from "../utils/error";
 import {
   Users,
   Search,
@@ -33,7 +35,7 @@ import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
 import EmptyState from "../components/ui/EmptyState";
 import { useUser } from "../context/UserContext";
-import api from "../services/api";
+import api, { leaveSquadApi } from "../services/api";
 
 const { width } = Dimensions.get("window");
 
@@ -114,7 +116,26 @@ export default function FitSquadScreen() {
       Toast.show({
         type: "error",
         text1: "Could not join",
-        text2: err.response?.data?.error || "Already a member or squad is full.",
+        text2: getErrorMessage(err, "Already a member or squad is full."),
+      });
+    }
+  };
+
+  const handleLeaveSquad = async (squadId: string) => {
+    try {
+      await leaveSquadApi(squadId);
+      Toast.show({
+        type: "info",
+        text1: "Left FitSquad",
+        text2: "You have exited this squad.",
+      });
+      setSelectedSquad(null);
+      fetchSquads();
+    } catch (err: any) {
+      Toast.show({
+        type: "error",
+        text1: "Could not leave",
+        text2: getErrorMessage(err, "Failed to leave squad."),
       });
     }
   };
@@ -164,7 +185,7 @@ export default function FitSquadScreen() {
       Toast.show({
         type: "error",
         text1: "Creation Failed",
-        text2: err.response?.data?.error || "Could not create squad.",
+        text2: getErrorMessage(err, "Could not create squad."),
       });
     } finally {
       setCreating(false);
@@ -190,7 +211,7 @@ export default function FitSquadScreen() {
       {/* Header */}
       <View style={styles.header}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack()}
           style={styles.backBtn}
           accessibilityRole="button"
           accessibilityLabel="Go back"
@@ -411,13 +432,13 @@ export default function FitSquadScreen() {
               }}
             />
 
-            {/* Join / Close Actions */}
+            {/* Join / Leave / Close Actions */}
             {selectedSquad &&
-              !selectedSquad.members.some(
+              (!selectedSquad.members.some(
                 (m) =>
                   (typeof m.userId === "string" ? m.userId : m.userId?._id) ===
                   currentUserId
-              ) && (
+              ) ? (
                 <Button
                   title="Join This FitSquad"
                   variant="primary"
@@ -426,7 +447,16 @@ export default function FitSquadScreen() {
                   onPress={() => handleJoinSquad(selectedSquad._id)}
                   style={{ marginBottom: SPACING.sm }}
                 />
-              )}
+              ) : (
+                <Button
+                  title="Leave FitSquad"
+                  variant="danger"
+                  size="md"
+                  fullWidth
+                  onPress={() => handleLeaveSquad(selectedSquad._id)}
+                  style={{ marginBottom: SPACING.sm }}
+                />
+              ))}
 
             <Button
               title="Close"

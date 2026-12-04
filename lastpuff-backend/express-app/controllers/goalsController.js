@@ -1,34 +1,64 @@
 import Goal from "../models/Goal.js";
 
-// POST /api/goals/create
+const VALID_CATEGORIES = new Set([
+  "quit",
+  "recovery",
+  "fitness",
+  "nutrition",
+  "mental",
+  "health",
+  "endurance",
+  "mindset",
+  "custom",
+]);
+
+function normalizeCategory(cat) {
+  const lower = String(cat || "custom").toLowerCase().trim();
+  return VALID_CATEGORIES.has(lower) ? lower : "custom";
+}
+
+function serializeGoal(doc) {
+  const obj = typeof doc.toObject === "function" ? doc.toObject() : { ...doc };
+  return {
+    ...obj,
+    isCompleted: obj.status === "completed",
+  };
+}
+
+// POST /api/v1/goals
 export const createGoal = async (req, res) => {
   try {
     const userId = req.user?.id || req.user?._id;
     const { title, description, targetValue, unit, dueDate, category, aiSuggested } = req.body;
 
     if (!title || !targetValue) {
-      return res.status(400).json({ success: false, message: "title and targetValue are required" });
+      return res.status(422).json({
+        success: false,
+        error: { code: "VALIDATION_ERROR", message: "title and targetValue are required" },
+        message: "title and targetValue are required",
+      });
     }
 
     const goal = await Goal.create({
       userId,
-      title,
-      description: description || "",
-      targetValue,
-      unit: unit || "",
+      title: String(title).trim().slice(0, 200),
+      description: String(description || "").trim().slice(0, 500),
+      targetValue: Math.max(1, Number(targetValue)),
+      unit: String(unit || "").trim().slice(0, 30),
       dueDate: dueDate || null,
-      category: category || "custom",
-      aiSuggested: aiSuggested || false,
+      category: normalizeCategory(category),
+      aiSuggested: Boolean(aiSuggested),
     });
 
-    return res.status(201).json({ success: true, goal });
+    const serialized = serializeGoal(goal);
+    return res.status(201).json({ success: true, data: serialized, goal: serialized });
   } catch (err) {
     console.error("Create goal error:", err);
     return res.status(500).json({ success: false, message: "Server error creating goal" });
   }
 };
 
-// GET /api/goals/mine?status=active
+// GET /api/v1/goals?status=active
 export const getMyGoals = async (req, res) => {
   try {
     const userId = req.user?.id || req.user?._id;
@@ -38,39 +68,53 @@ export const getMyGoals = async (req, res) => {
     if (status) filter.status = status;
 
     const goals = await Goal.find(filter).sort({ createdAt: -1 }).lean();
+    const serialized = goals.map(serializeGoal);
 
-    return res.status(200).json({ success: true, goals });
+    return res.status(200).json({ success: true, data: serialized, goals: serialized });
   } catch (err) {
     console.error("Get goals error:", err);
     return res.status(500).json({ success: false, message: "Server error" });
   }
 };
 
-// PUT /api/goals/:id
+// PUT/PATCH /api/v1/goals/:id
 export const updateGoal = async (req, res) => {
   try {
     const userId = req.user?.id || req.user?._id;
     const { id } = req.params;
 
     const goal = await Goal.findOne({ _id: id, userId });
-    if (!goal) return res.status(404).json({ success: false, message: "Goal not found" });
+    if (!goal) {
+      return res.status(404).json({
+        success: false,
+        error: { code: "NOT_FOUND", message: "Goal not found" },
+        message: "Goal not found",
+      });
+    }
 
-    const { currentValue, status, title, targetValue, dueDate, aiCommentary } = req.body;
+    const { currentValue, status, isCompleted, title, targetValue, dueDate, aiCommentary } = req.body;
 
-    if (currentValue !== undefined) goal.currentValue = currentValue;
+    if (currentValue !== undefined) goal.currentValue = Math.max(0, Number(currentValue));
     if (status !== undefined) goal.status = status;
-    if (title !== undefined) goal.title = title;
-    if (targetValue !== undefined) goal.targetValue = targetValue;
+    if (isCompleted !== undefined) {
+      goal.status = isCompleted ? "completed" : "active";
+      if (isCompleted && goal.currentValue < goal.targetValue) {
+        goal.currentValue = goal.targetValue;
+      }
+    }
+    if (title !== undefined) goal.title = String(title).trim();
+    if (targetValue !== undefined) goal.targetValue = Math.max(1, Number(targetValue));
     if (dueDate !== undefined) goal.dueDate = dueDate;
     if (aiCommentary !== undefined) goal.aiCommentary = aiCommentary;
 
     // Auto-complete if currentValue >= targetValue
-    if (goal.currentValue >= goal.targetValue && goal.status === "active") {
+    if (goal.currentValue >= goal.targetValue && goal.status === "active" && isCompleted !== false) {
       goal.status = "completed";
     }
 
     await goal.save();
-    return res.status(200).json({ success: true, goal });
+    const serialized = serializeGoal(goal);
+    return res.status(200).json({ success: true, data: serialized, goal: serialized });
   } catch (err) {
     console.error("Update goal error:", err);
     return res.status(500).json({ success: false, message: "Server error" });
@@ -148,14 +192,14 @@ Return JSON: {
             userId,
             title: g.title,
             description: g.description || "",
-            targetValue: g.targetValue || 1,
+            targetValue: Math.max(1, Number(g.targetValue || 1)),
             currentValue: 0,
-            unit: g.unit || "",
-            category: g.category || "General",
+            unit: g.unit || "session",
+            category: normalizeCategory(g.category),
             aiSuggested: true,
             aiCommentary: result.analysis,
           });
-          createdGoals.push(doc);
+          createdGoals.push(serializeGoal(doc));
         } catch (_dbErr) {
           createdGoals.push({
             _id: `ai_goal_${Date.now()}_${Math.random().toString(36).substr(2, 4)}`,
@@ -174,6 +218,11 @@ Return JSON: {
 
     return res.status(200).json({
       success: true,
+      data: {
+        analysis: result.analysis,
+        summary: result.analysis,
+        goals: createdGoals.length > 0 ? createdGoals : result.goals,
+      },
       analysis: result.analysis,
       summary: result.analysis,
       goals: createdGoals.length > 0 ? createdGoals : result.goals,

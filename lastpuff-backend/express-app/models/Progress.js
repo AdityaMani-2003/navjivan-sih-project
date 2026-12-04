@@ -24,6 +24,7 @@ const progressSchema = new mongoose.Schema(
     waterLitres: { type: Number, default: 0 },
     workoutMinutes: { type: Number, default: 0 },
     mood: { type: Number, min: 1, max: 5, default: 3 },
+    moodNote: { type: String, default: "" },
   },
   { timestamps: true }
 );

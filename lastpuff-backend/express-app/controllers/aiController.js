@@ -1,11 +1,13 @@
 /**
- * AI Controller — All /api/ai/* endpoints
- * Every endpoint returns a sensible mock when API keys are missing.
+ * AI Controller — All /api/v1/ai/* endpoints
  */
 
+import NodeCache from "node-cache";
 import User from "../models/User.js";
 import ChatMessage from "../models/ChatMessage.js";
 import { generateText, generateJSON, analyzeImage, checkRateLimit } from "../services/aiService.js";
+
+const tipCache = new NodeCache({ stdTTL: 86400 }); // 24-hour cache per user/day
 
 // Helper to resolve real or demo user gracefully
 async function resolveUser(req) {
@@ -98,7 +100,7 @@ Return JSON: { "recommendation": "cold_turkey" | "gradual", "explanation": "..."
   }
 };
 
-// ─── POST /api/ai/disease-risk ─────────────────────────────
+// ─── POST /api/v1/ai/disease-risk ──────────────────────────
 export const analyzeRisk = async (req, res) => {
   try {
     const user = await resolveUser(req);
@@ -107,37 +109,82 @@ export const analyzeRisk = async (req, res) => {
     const { allowed } = checkRateLimit(userId);
     if (!allowed) return res.status(429).json({ success: false, message: "Rate limit exceeded" });
 
-    const years = user.smokerProfile?.yearsSmoking || user.smokingYears || 1;
-    const cigsPerDay = user.smokerProfile?.cigarettesPerDay || user.cigarettesPerDay || 10;
-    const age = user.age || 25;
-    const { familyHistory } = req.body || {};
+    const years = Number(user.smokerProfile?.yearsSmoking || user.smokingYears || req.body?.smokingYears || 1);
+    const cigsPerDay = Number(user.smokerProfile?.cigarettesPerDay || user.cigarettesPerDay || req.body?.cigarettesPerDay || 10);
+    const age = Number(user.age || req.body?.age || 25);
+    const packYears = Math.round(((cigsPerDay / 20) * years) * 10) / 10;
 
-    const prompt = `Given this smoking history:
-- Years smoked: ${years}
-- Cigarettes/day: ${cigsPerDay}
-- Age: ${age}
-- Family history: ${familyHistory ? JSON.stringify(familyHistory) : "none specified"}
+    // Deterministic qualitative exposure bands based on clinical pack-year thresholds (no invented percentages)
+    const overallBand =
+      packYears >= 20 ? "high" : packYears >= 10 ? "elevated" : packYears >= 5 ? "moderate" : "low";
 
-Calculate risk percentages for: COPD, Lung Cancer, Heart Disease, Stroke, Peripheral Vascular Disease.
-Return JSON array: [{ "disease": "...", "risk_percentage": N, "severity": "low|medium|high|critical", "explanation": "2 sentences" }]`;
-
-    const fallback = [
-      { disease: "COPD", risk_percentage: Math.min(80, years * 3 + cigsPerDay), severity: years > 10 ? "high" : "medium", explanation: "Chronic smoking damages air sacs in the lungs. Early quitting can slow progression significantly." },
-      { disease: "Lung Cancer", risk_percentage: Math.min(70, years * 2.5 + cigsPerDay * 0.8), severity: years > 15 ? "high" : "medium", explanation: "Smoking is the leading cause of lung cancer. Risk decreases steadily after quitting." },
-      { disease: "Heart Disease", risk_percentage: Math.min(60, years * 2 + cigsPerDay * 0.5), severity: years > 10 ? "medium" : "low", explanation: "Smoking accelerates atherosclerosis. Heart attack risk drops 50% within one year of quitting." },
-      { disease: "Stroke", risk_percentage: Math.min(50, years * 1.5 + cigsPerDay * 0.4), severity: "medium", explanation: "Smoking increases blood clot risk. Quitting reduces stroke risk to near non-smoker levels in 5 years." },
-      { disease: "Peripheral Vascular Disease", risk_percentage: Math.min(45, years * 1.5 + cigsPerDay * 0.3), severity: "low", explanation: "Smoking restricts blood flow to extremities. Exercise and quitting are the best treatments." },
+    const deterministicRisks = [
+      {
+        disease: "COPD (Chronic Obstructive Pulmonary Disease)",
+        riskBand: packYears >= 20 ? "high" : packYears >= 10 ? "elevated" : packYears >= 5 ? "moderate" : "low",
+        severity: packYears >= 20 ? "critical" : packYears >= 10 ? "high" : packYears >= 5 ? "medium" : "low",
+        explanation: `At ${packYears} pack-years, bronchial cilia experience chronic irritation. Quitting halts further structural airway decline.`,
+        recoveryFact: "Cilia function begins recovering within 1–9 months after quitting.",
+      },
+      {
+        disease: "Coronary Heart Disease",
+        riskBand: packYears >= 15 || age > 40 ? "elevated" : packYears >= 5 ? "moderate" : "low",
+        severity: packYears >= 15 ? "high" : packYears >= 8 ? "medium" : "low",
+        explanation: "Nicotine and carbon monoxide cause acute vasoconstriction and endothelial stress.",
+        recoveryFact: "Excess risk of coronary heart disease drops by ~50% within 1 year smoke-free (WHO/CDC).",
+      },
+      {
+        disease: "Lung Malignancy",
+        riskBand: packYears >= 20 ? "high" : packYears >= 10 ? "elevated" : "low",
+        severity: packYears >= 25 ? "critical" : packYears >= 15 ? "high" : packYears >= 7 ? "medium" : "low",
+        explanation: "Cumulative tobacco smoke exposure is the primary modifiable risk factor for lung malignancy.",
+        recoveryFact: "Risk falls by roughly half 10 years after cessation (CDC).",
+      },
+      {
+        disease: "Cerebrovascular Stroke",
+        riskBand: packYears >= 15 ? "elevated" : packYears >= 6 ? "moderate" : "low",
+        severity: packYears >= 15 ? "high" : packYears >= 6 ? "medium" : "low",
+        explanation: "Tobacco toxins increase platelet aggregation and arterial stiffness.",
+        recoveryFact: "Stroke risk drops toward that of a non-smoker within 2–5 years of quitting.",
+      },
+      {
+        disease: "Peripheral Artery Disease",
+        riskBand: packYears >= 12 ? "elevated" : packYears >= 5 ? "moderate" : "low",
+        severity: packYears >= 12 ? "medium" : "low",
+        explanation: "Smoking reduces peripheral blood flow and impairs microvascular oxygen delivery.",
+        recoveryFact: "Circulation and walking endurance measurably improve within 2–12 weeks of quitting.",
+      },
     ];
 
-    const result = await generateJSON(prompt, {
-      cacheKey: `disease_risk_${userId}`,
-      fallback,
-    });
+    let aiSummary = null;
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const prompt = `Educational wellness summary for ${years} years, ${cigsPerDay} cigs/day (${packYears} pack-years, exposure band: ${overallBand}). Write 2 encouraging, non-diagnostic sentences highlighting how cessation improves cardiovascular and respiratory recovery. Do not invent numeric risk percentages.`;
+        aiSummary = await generateText(prompt);
+      } catch (_e) {
+        aiSummary = null;
+      }
+    }
+
+    const disclaimer =
+      "Educational risk awareness based on your smoking history — not a medical assessment. Consult a doctor for screening.";
 
     return res.status(200).json({
       success: true,
-      risks: result,
-      disclaimer: "For informational purposes only. Consult a doctor for medical advice.",
+      data: {
+        risks: deterministicRisks,
+        packYears,
+        overallBand,
+        aiSummary,
+        aiGenerated: Boolean(aiSummary),
+        source: "clinical_pack_year_bands",
+        disclaimer,
+      },
+      risks: deterministicRisks,
+      packYears,
+      overallBand,
+      aiSummary,
+      disclaimer,
     });
   } catch (err) {
     console.error("Disease risk error:", err);
@@ -301,38 +348,56 @@ export const analyzeMeal = async (req, res) => {
   try {
     const user = await resolveUser(req);
     const userId = user._id;
-    const { image, mimeType } = req.body; // base64 image
+    const { image, imageBase64, mimeType, mealDescription, description } = req.body;
 
-    if (!image) return res.status(400).json({ success: false, message: "Image is required" });
+    const inputImage = image || imageBase64;
+    const inputDesc = mealDescription || description;
+
+    if (!inputImage && !inputDesc) {
+      return res.status(400).json({
+        success: false,
+        error: { code: "VALIDATION_ERROR", message: "Image or mealDescription is required" },
+        message: "Image or mealDescription is required",
+      });
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({
+        success: false,
+        error: {
+          code: "AI_UNAVAILABLE",
+          message: "AI meal analysis is temporarily unavailable. Please enter meal macros manually or select a preset.",
+        },
+        message: "AI meal analysis is temporarily unavailable. Please enter meal macros manually or select a preset.",
+      });
+    }
 
     const { allowed } = checkRateLimit(userId);
     if (!allowed) return res.status(429).json({ success: false, message: "Rate limit exceeded" });
 
-    const prompt = `Identify this Indian food and estimate its nutritional content. Return ONLY valid JSON: { "name": "food name", "calories": number, "protein": number (grams), "carbs": number (grams), "fat": number (grams), "fiber": number (grams), "servingSize": "description" }`;
+    let parsed = null;
 
-    const fallback = JSON.stringify({
-      name: "Meal (analysis unavailable)",
-      calories: 350,
-      protein: 12,
-      carbs: 45,
-      fat: 10,
-      fiber: 5,
-      servingSize: "1 serving (estimated)",
-    });
-
-    const result = await analyzeImage(image, prompt, { fallback, mimeType });
-
-    let parsed;
-    try {
-      parsed = typeof result === "string" ? JSON.parse(result) : result;
-    } catch {
-      parsed = JSON.parse(fallback);
+    if (inputImage) {
+      const prompt = `Identify this Indian food and estimate its nutritional content. Return ONLY valid JSON: { "dish_name": "food name", "estimated_calories": number, "protein_g": number, "carbs_g": number, "fats_g": number, "fiber_g": number, "serving_size": "description" }`;
+      const result = await analyzeImage(inputImage, prompt, { mimeType: mimeType || "image/jpeg" });
+      const clean = typeof result === "string" ? result.replace(/^```json/im, "").replace(/^```/im, "").replace(/```$/m, "").trim() : result;
+      parsed = typeof clean === "string" ? JSON.parse(clean) : clean;
+    } else {
+      const prompt = `Estimate nutritional content for this Indian meal: "${inputDesc}". Return ONLY valid JSON: { "dish_name": "${inputDesc}", "estimated_calories": number, "protein_g": number, "carbs_g": number, "fats_g": number, "fiber_g": number, "serving_size": "1 serving" }`;
+      parsed = await generateJSON(prompt);
     }
 
     return res.status(200).json({ success: true, analysis: parsed });
   } catch (err) {
-    console.error("Meal analysis error:", err);
-    return res.status(500).json({ success: false, message: "Server error analyzing meal" });
+    console.error("Meal analysis error:", err.message);
+    return res.status(503).json({
+      success: false,
+      error: {
+        code: "AI_UNAVAILABLE",
+        message: "AI meal analysis failed. Please enter meal macros manually or select a preset.",
+      },
+      message: "AI meal analysis failed. Please enter meal macros manually or select a preset.",
+    });
   }
 };
 
@@ -377,28 +442,54 @@ Analyze their progress and return JSON: { "insights": ["..."], "adjustments": ["
   }
 };
 
-// ─── GET /api/ai/daily-tip ─────────────────────────────────
+// ─── GET /api/v1/ai/daily-tip ──────────────────────────────
 export const getDailyTip = async (req, res) => {
   try {
-    const userId = req.user?.id || req.user?._id;
-    const user = await User.findById(userId);
-    const dayOfYear = Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0)) / 86400000);
+    const userId = String(req.user?.id || req.user?._id || "anon");
+    const user = await User.findById(userId).lean();
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const cacheKey = `daily_tip_${userId}_${todayKey}`;
 
-    const tips = [
-      "Drink a tall glass of cold water when a craving hits. It stimulates the vagus nerve and calms your body.",
-      "Chew sugar-free gum or munch on carrot sticks to keep your mouth occupied during cravings.",
-      "Take a 5-minute walk outside. Fresh air and movement are natural craving killers.",
-      "Practice the 4-7-8 breathing technique: inhale 4s, hold 7s, exhale 8s. Repeat 3 times.",
-      "Tell someone about your quit journey today. Social accountability boosts success rates by 65%.",
-      "Avoid your #1 trigger situation today. Plan an alternative activity instead.",
-      "Celebrate your progress! Look at how much money you've saved since quitting.",
-    ];
+    if (!req.query.force) {
+      const cached = tipCache.get(cacheKey);
+      if (cached) {
+        return res.status(200).json({
+          success: true,
+          data: { tip: cached, source: "ai_cached" },
+          tip: cached,
+        });
+      }
+    }
 
-    const tip = tips[dayOfYear % tips.length];
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({
+        success: false,
+        error: {
+          code: "AI_UNAVAILABLE",
+          message: "Daily AI tip is unavailable without a configured Gemini key.",
+        },
+        message: "AI daily tip unavailable",
+      });
+    }
 
-    return res.status(200).json({ success: true, tip, dayOfYear });
+    const prompt = `Give a concise, practical 1-2 sentence wellness tip for a ${user?.userType === "non-smoker" ? "fitness & stamina" : "smoking cessation"} user on streak day ${user?.streak || 0}. No markdown.`;
+    const tip = await generateText(prompt);
+    tipCache.set(cacheKey, tip);
+
+    return res.status(200).json({
+      success: true,
+      data: { tip, source: "ai" },
+      tip,
+    });
   } catch (err) {
-    console.error("Daily tip error:", err);
-    return res.status(500).json({ success: false, message: "Server error" });
+    console.error("Daily tip error:", err.message);
+    return res.status(503).json({
+      success: false,
+      error: {
+        code: "AI_UNAVAILABLE",
+        message: "Daily AI tip could not be generated right now.",
+      },
+      message: "AI daily tip unavailable",
+    });
   }
 };

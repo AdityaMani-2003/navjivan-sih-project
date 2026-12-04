@@ -50,6 +50,10 @@ const fitSquadSchema = new mongoose.Schema(
       type: Number,
       default: 20,
     },
+    archived: {
+      type: Boolean,
+      default: false,
+    },
   },
   { timestamps: true }
 );

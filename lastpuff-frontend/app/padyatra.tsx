@@ -8,12 +8,16 @@ import {
   RefreshControl,
   ActivityIndicator,
   Dimensions,
+  TextInput,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import Toast from "react-native-toast-message";
 import ConfettiCannon from "react-native-confetti-cannon";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { safeGoBack } from "../utils/navigation";
+import { usePedometer } from "../hooks/usePedometer";
 import {
   Footprints,
   MapPin,
@@ -209,25 +213,47 @@ const ROUTES: RouteConfig[] = [
 export default function PadyatraScreen() {
   const router = useRouter();
   const { addXP } = useUser();
+  const pedometer = usePedometer();
 
+  const [routes, setRoutes] = useState<RouteConfig[]>(ROUTES);
   const [activeRouteId, setActiveRouteId] = useState("dandi_march");
   const [totalKm, setTotalKm] = useState(0);
+  const [stepsToday, setStepsToday] = useState(0);
   const [progress, setProgress] = useState(0);
+  const [manualStepsInput, setManualStepsInput] = useState("");
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
   const [selectedLandmark, setSelectedLandmark] = useState<Landmark | null>(null);
 
-  const activeRoute = ROUTES.find((r) => r.id === activeRouteId) || ROUTES[0];
+  const activeRoute = routes.find((r) => r.id === activeRouteId) || routes[0];
 
   const fetchRouteProgress = useCallback(async (routeId = activeRouteId) => {
     try {
       const res = await api.get(`/api/v1/steps/padyatra?route=${routeId}`);
-      if (res.data?.success && res.data.data) {
-        const km = res.data.data.totalKm || 0;
-        setTotalKm(km);
-        setProgress(res.data.data.progress || 0);
+      const d = res.data?.data || res.data;
+      if (res.data?.success && d) {
+        if (Array.isArray(d.routes) && d.routes.length > 0) {
+          setRoutes(
+            d.routes.map((r: any) => ({
+              id: r.id,
+              title: r.title,
+              totalKm: r.totalKm,
+              subtitle: r.subtitle || "",
+              landmarks: (r.landmarks || []).map((lm: any) => ({
+                id: lm.id,
+                name: lm.name,
+                distanceKm: lm.distanceKm,
+                description: lm.description || "",
+                culturalNote: lm.culturalNote || "",
+              })),
+            }))
+          );
+        }
+        setTotalKm(d.totalKm || 0);
+        setStepsToday(d.stepsToday || 0);
+        setProgress(d.progress || 0);
       }
     } catch (err) {
       console.warn("Failed to fetch padyatra progress:", err);
@@ -247,6 +273,7 @@ export default function PadyatraScreen() {
   };
 
   const handleSyncSteps = async (stepsToAdd: number) => {
+    if (stepsToAdd <= 0) return;
     setSyncing(true);
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -254,26 +281,18 @@ export default function PadyatraScreen() {
 
     try {
       const res = await api.post("/api/v1/steps/sync", {
-        steps: stepsToAdd,
+        stepsDelta: stepsToAdd,
         route: activeRouteId,
       });
 
-      if (res.data?.success) {
-        const newKm = res.data.data.totalKmWalked || totalKm + stepsToAdd * 0.0008;
-        const prevKm = totalKm;
-        setTotalKm(newKm);
-        setProgress(Math.min(1, newKm / activeRoute.totalKm));
+      const d = res.data?.data || res.data;
+      if (res.data?.success && d) {
+        setTotalKm(d.totalKmWalked ?? totalKm);
+        setStepsToday(d.stepsToday ?? stepsToday);
+        setProgress(d.routeProgress ?? progress);
 
-        // Award XP
-        const xpEarned = Math.floor(stepsToAdd / 50);
-        addXP(xpEarned);
-
-        // Check if unlocked a new landmark
-        const unlockedNew = activeRoute.landmarks.some(
-          (l) => l.distanceKm > prevKm && l.distanceKm <= newKm
-        );
-
-        if (unlockedNew) {
+        const newMilestones = Array.isArray(d.newMilestones) ? d.newMilestones : [];
+        if (newMilestones.length > 0) {
           setShowConfetti(true);
           try {
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -281,21 +300,44 @@ export default function PadyatraScreen() {
           Toast.show({
             type: "success",
             text1: "🏛️ Landmark Unlocked!",
-            text2: `You reached a new heritage milestone! +${xpEarned} XP earned.`,
+            text2: `Reached ${newMilestones[0].name}!`,
           });
         } else {
           Toast.show({
             type: "success",
-            text1: `+${stepsToAdd.toLocaleString()} Steps Synced!`,
-            text2: `Advanced ${(stepsToAdd * 0.0008).toFixed(2)} km on ${activeRoute.title}.`,
+            text1: `+${stepsToAdd.toLocaleString()} Steps Synced`,
+            text2: `Total walked on ${activeRoute.title}: ${(d.totalKmWalked ?? totalKm).toFixed(2)} km`,
           });
         }
       }
     } catch (err) {
       console.warn("Sync steps error:", err);
+      Toast.show({ type: "error", text1: "Sync Failed", text2: "Could not save steps." });
     } finally {
       setSyncing(false);
     }
+  };
+
+  const handleSyncDevicePedometer = async () => {
+    const lastSyncedRaw = await AsyncStorage.getItem("@navjivan_last_pedometer_steps");
+    const lastSynced = Number(lastSyncedRaw || 0);
+    const delta = Math.max(0, pedometer.totalToday - lastSynced);
+    if (delta <= 0) {
+      Toast.show({ type: "info", text1: "Up to date", text2: "No new device steps since last sync." });
+      return;
+    }
+    await handleSyncSteps(delta);
+    await AsyncStorage.setItem("@navjivan_last_pedometer_steps", String(pedometer.totalToday));
+  };
+
+  const handleManualStepsSubmit = async () => {
+    const parsed = parseInt(manualStepsInput, 10);
+    if (isNaN(parsed) || parsed <= 0 || parsed > 100000) {
+      Toast.show({ type: "error", text1: "Invalid Steps", text2: "Enter a step count between 1 and 100,000." });
+      return;
+    }
+    setManualStepsInput("");
+    await handleSyncSteps(parsed);
   };
 
   return (
@@ -312,7 +354,7 @@ export default function PadyatraScreen() {
       {/* Header */}
       <View style={styles.header}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack()}
           style={styles.backBtn}
           accessibilityRole="button"
           accessibilityLabel="Go back"
@@ -341,7 +383,7 @@ export default function PadyatraScreen() {
       >
         {/* Route Selector Tabs */}
         <View style={styles.routeSelector}>
-          {ROUTES.map((route) => {
+          {routes.map((route) => {
             const isActive = route.id === activeRouteId;
             return (
               <Pressable
@@ -423,12 +465,51 @@ export default function PadyatraScreen() {
               </View>
             </Card>
 
-            {/* Sync Steps Dock */}
+            {/* Sync Steps Dock (Device Pedometer + Manual Entry) */}
             <Card style={styles.syncCard} elevation="low">
-              <Text style={styles.syncHeading}>Log Daily Walking Activity</Text>
+              <Text style={styles.syncHeading}>Step Synchronization</Text>
               <Text style={styles.syncDesc}>
-                Sync steps from your daily walk to advance along the historic route.
+                Today on server: {stepsToday.toLocaleString()} steps ({(stepsToday * 0.0008).toFixed(2)} km).
+                {pedometer.isAvailable
+                  ? ` Device sensor today: ${pedometer.totalToday.toLocaleString()} steps.`
+                  : " Device pedometer unavailable — log manual steps below."}
               </Text>
+              {pedometer.isAvailable && (
+                <Button
+                  title={syncing ? "Syncing..." : `Sync Device Pedometer (${pedometer.totalToday.toLocaleString()} steps)`}
+                  variant="secondary"
+                  size="md"
+                  onPress={handleSyncDevicePedometer}
+                  disabled={syncing}
+                  style={{ marginBottom: 12 }}
+                />
+              )}
+              <View style={{ flexDirection: "row", gap: 8, marginBottom: 12 }}>
+                <TextInput
+                  style={{
+                    flex: 1,
+                    backgroundColor: COLORS.surfaceElevated,
+                    borderWidth: 1,
+                    borderColor: COLORS.surfaceBorder,
+                    borderRadius: RADIUS.md,
+                    color: COLORS.textPrimary,
+                    paddingHorizontal: 12,
+                    height: 44,
+                  }}
+                  placeholder="Manual steps (e.g. 2500)"
+                  placeholderTextColor={COLORS.textMuted}
+                  keyboardType="numeric"
+                  value={manualStepsInput}
+                  onChangeText={setManualStepsInput}
+                />
+                <Button
+                  title="Log Manual"
+                  variant="primary"
+                  size="sm"
+                  onPress={handleManualStepsSubmit}
+                  disabled={syncing || !manualStepsInput.trim()}
+                />
+              </View>
               <View style={styles.syncButtonsRow}>
                 <Button
                   title="+1,000 Steps"

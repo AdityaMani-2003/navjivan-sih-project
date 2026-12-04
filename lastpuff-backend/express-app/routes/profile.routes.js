@@ -12,6 +12,7 @@ router.use(authMiddleware);
 
 router.get("/", getProfile);
 router.put("/", updateProfile);
+router.patch("/", updateProfile);
 router.put("/usertype", setUserType);
 
 export default router;

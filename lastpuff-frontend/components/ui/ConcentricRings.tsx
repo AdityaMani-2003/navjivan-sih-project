@@ -85,8 +85,6 @@ export default function ConcentricRings({
             strokeDashoffset={`${c1 * (1 - p1)}`}
             strokeLinecap="round"
             fill="transparent"
-            rotation="-90"
-            origin={`${center}, ${center}`}
           />
           <Circle
             cx={center}
@@ -98,8 +96,6 @@ export default function ConcentricRings({
             strokeDashoffset={`${c2 * (1 - p2)}`}
             strokeLinecap="round"
             fill="transparent"
-            rotation="-90"
-            origin={`${center}, ${center}`}
           />
           <Circle
             cx={center}
@@ -111,8 +107,6 @@ export default function ConcentricRings({
             strokeDashoffset={`${c3 * (1 - p3)}`}
             strokeLinecap="round"
             fill="transparent"
-            rotation="-90"
-            origin={`${center}, ${center}`}
           />
         </Svg>
 
@@ -148,7 +142,7 @@ const styles = StyleSheet.create({
     marginVertical: SPACING.xs,
   },
   svg: {
-    transform: [{ rotate: '0deg' }],
+    transform: [{ rotate: '-90deg' }],
   },
   centerScore: {
     position: 'absolute',

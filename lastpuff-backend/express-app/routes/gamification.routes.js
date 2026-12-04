@@ -14,6 +14,7 @@ router.use(authMiddleware);
 router.get("/", getGamification);
 router.get("/leaderboard", getLeaderboard);
 router.post("/earn-xp", earnXP);
+router.post("/xp", earnXP);
 router.get("/achievements", getAchievements);
 
 export default router;

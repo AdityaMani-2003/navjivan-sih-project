@@ -14,6 +14,7 @@ import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import Toast from "react-native-toast-message";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { safeGoBack } from "../utils/navigation";
 import {
   Calendar,
   Cigarette,
@@ -181,7 +182,7 @@ export default function QuitPlanScreen() {
       {/* Header */}
       <View style={styles.header}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack()}
           style={styles.backBtn}
           accessibilityRole="button"
           accessibilityLabel="Go back"

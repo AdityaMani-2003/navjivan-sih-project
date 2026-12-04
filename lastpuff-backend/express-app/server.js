@@ -1,5 +1,7 @@
 import dotenv from "dotenv";
-dotenv.config();
+if (process.env.NODE_ENV !== "test") {
+  dotenv.config();
+}
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
@@ -8,7 +10,7 @@ import morgan from "morgan";
 import rateLimit from "express-rate-limit";
 import mongoose from "mongoose";
 import { connectDB } from "./config/connectDB.js";
-import { globalErrorHandler } from "./middleware/errorHandler.js";
+import { globalErrorHandler } from "./middlewares/errorHandler.js";
 
 // ─── Route Imports (v1 Clean Architecture) ──────────────────────────────────
 import authV1Routes from "./routes/auth.routes.js";
@@ -29,28 +31,49 @@ import rewardsV1Routes from "./routes/rewards.routes.js";
 import fitSquadV1Routes from "./routes/fitSquad.routes.js";
 import aiV1Routes from "./routes/ai.routes.js";
 
-// ─── Legacy Route Imports (Backward Compatibility) ──────────────────────────
-import authLegacyRoutes from "./routes/authRoutes.js";
-import dashboardLegacyRoutes from "./routes/dashboardRoutes.js";
-import sosRoutes from "./routes/sos.routes.js";
-import commentRoutes from "./routes/comment.routes.js";
-import notificationRoutes from "./routes/notificationRoutes.js";
+import notificationV1Routes from "./routes/notification.routes.js";
 
-// ─── Cron Jobs ──────────────────────────────────────────────────────────────
+// ─── Cron Jobs & Seeds ────────────────────────────────────────────────────────
 import { registerCronJobs } from "./services/cronJobs.js";
+import { seedDemoUser } from "./scripts/seedDemo.js";
+
+// ─── Environment Validation (Fail fast on missing core secrets) ─────────────
+if (process.env.NODE_ENV !== "test") {
+  const requiredEnv = ["MONGO_URI", "JWT_SECRET", "JWT_REFRESH_SECRET"];
+  const missingEnv = requiredEnv.filter((k) => !process.env[k]);
+  if (missingEnv.length > 0) {
+    console.error(`❌ CRITICAL BOOT ERROR: Missing required environment variables: ${missingEnv.join(", ")}`);
+    process.exit(1);
+  }
+  if (!process.env.GEMINI_API_KEY) {
+    console.warn("⚠️ WARNING: GEMINI_API_KEY is unset. AI endpoints will return honest 503 AI_UNAVAILABLE.");
+  }
+}
 
 const app = express();
+app.disable("x-powered-by");
 
 // ─── Security & Performance Middleware ──────────────────────────────────────
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(compression());
+
+const allowedOrigins = process.env.CLIENT_URLS
+  ? process.env.CLIENT_URLS.split(",").map((s) => s.trim())
+  : ["http://localhost:8081", "http://localhost:19006", "http://localhost:3000", "http://localhost:5000"];
+
 app.use(
   cors({
-    origin: "*",
-    credentials: true,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin) || process.env.NODE_ENV !== "production") {
+        return callback(null, true);
+      }
+      return callback(new Error("CORS policy violation: Origin not allowed"), false);
+    },
   })
 );
-app.use(express.json({ limit: "10mb" }));
+
+// Global body limit 1mb (meal analysis route overrides with 10mb)
+app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true }));
 
 if (process.env.NODE_ENV !== "test") {
@@ -65,20 +88,43 @@ const limiter = rateLimit({
   legacyHeaders: false,
 });
 
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: process.env.NODE_ENV === "test" ? 100 : 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    success: false,
+    error: { code: "RATE_LIMIT_EXCEEDED", message: "Too many attempts. Please try again after 15 minutes." },
+    message: "Too many attempts. Please try again after 15 minutes.",
+  },
+});
+
 const aiLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 60,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { success: false, error: "AI rate limit exceeded. Try again shortly." },
+  message: {
+    success: false,
+    error: { code: "AI_RATE_LIMIT_EXCEEDED", message: "AI rate limit exceeded. Try again shortly." },
+    message: "AI rate limit exceeded. Try again shortly.",
+  },
 });
 
 app.use("/api/", limiter);
+app.use("/api/v1/auth/login", authLimiter);
+app.use("/api/v1/auth/signup", authLimiter);
+app.use("/api/v1/auth/register", authLimiter);
 app.use("/api/v1/chat", aiLimiter);
 app.use("/api/v1/ai", aiLimiter);
 
 // ─── Database Connection ────────────────────────────────────────────────────
-connectDB();
+if (process.env.NODE_ENV !== "test") {
+  connectDB().then(() => {
+    seedDemoUser();
+  });
+}
 
 // ─── V1 REST API Endpoints ──────────────────────────────────────────────────
 app.use("/api/v1/auth", authV1Routes);
@@ -99,22 +145,7 @@ app.use("/api/v1/goals", goalsV1Routes);
 app.use("/api/v1/rewards", rewardsV1Routes);
 app.use("/api/v1/fitsquad", fitSquadV1Routes);
 app.use("/api/v1/ai", aiV1Routes);
-
-// ─── Legacy Endpoints (Backward Compatibility) ──────────────────────────────
-app.use("/api/auth", authLegacyRoutes);
-app.use("/api/dashboard", dashboardLegacyRoutes);
-app.use("/api/posts", communityV1Routes);
-app.use("/api/comments", commentRoutes);
-app.use("/api/sos", sosRoutes);
-app.use("/api/ai", aiV1Routes);
-app.use("/api/geofencing", geofencingV1Routes);
-app.use("/api/nutrition", nutritionV1Routes);
-app.use("/api/steps", stepsV1Routes);
-app.use("/api/goals", goalsV1Routes);
-app.use("/api/rewards", rewardsV1Routes);
-app.use("/api/notifications", notificationRoutes);
-app.use("/auth", authLegacyRoutes);
-app.use("/dashboard", dashboardLegacyRoutes);
+app.use("/api/v1/notifications", notificationV1Routes);
 
 // ─── Health Checks ──────────────────────────────────────────────────────────
 app.get("/api/v1/health", (req, res) => {
@@ -140,12 +171,14 @@ app.get("/", (req, res) => {
 app.use(globalErrorHandler);
 
 // ─── Start Server ───────────────────────────────────────────────────────────
-const PORT = process.env.PORT || 5000;
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`🚀 Navjivan SaaS API v3.0 running on port ${PORT}`);
-  console.log(`📡 Registered v1 routes: /api/v1/auth, /api/v1/profile, /api/v1/questionnaire, /api/v1/recommendation, /api/v1/plans, /api/v1/tasks, /api/v1/progress, /api/v1/chat, /api/v1/community, /api/v1/gamification, /api/v1/geofencing, /api/v1/nutrition, /api/v1/steps, /api/v1/goals, /api/v1/rewards, /api/v1/fitsquad, /api/v1/ai`);
+if (process.env.NODE_ENV !== "test") {
+  const PORT = process.env.PORT || 5000;
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`🚀 Navjivan SaaS API v3.0 running on port ${PORT}`);
+    console.log(`📡 Registered v1 routes: /api/v1/auth, /api/v1/profile, /api/v1/questionnaire, /api/v1/recommendation, /api/v1/plans, /api/v1/tasks, /api/v1/progress, /api/v1/chat, /api/v1/community, /api/v1/gamification, /api/v1/geofencing, /api/v1/nutrition, /api/v1/steps, /api/v1/goals, /api/v1/rewards, /api/v1/fitsquad, /api/v1/ai`);
 
-  registerCronJobs();
-});
+    registerCronJobs();
+  });
+}
 
 export default app;

@@ -52,6 +52,7 @@ const taskSchema = new mongoose.Schema(
 
 taskSchema.index({ userId: 1, date: 1 });
 taskSchema.index({ userId: 1, status: 1 });
+taskSchema.index({ userId: 1, date: 1, status: 1 });
 
 export const Task = mongoose.models.Task || mongoose.model("Task", taskSchema);
 export default Task;

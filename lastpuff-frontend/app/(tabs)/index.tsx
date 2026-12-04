@@ -15,19 +15,23 @@ import * as Linking from "expo-linking";
 import * as Haptics from "expo-haptics";
 import Toast from "react-native-toast-message";
 import {
+  Activity,
   AlertCircle,
-  Bell,
+  Apple,
+  Award,
+  BarChart2,
+  Bot,
   Check,
-  Cigarette,
   Dumbbell,
   Flame,
   Footprints,
-  Heart,
-  MessageCircle,
+  Gamepad2,
+  MapPin,
   Phone,
   Sparkles,
+  Target,
+  Users,
   Wind,
-  Zap,
 } from "lucide-react-native";
 
 import API from "../../services/api";
@@ -65,15 +69,7 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [tasks, setTasks] = useState<any[]>([]);
-  const [stats, setStats] = useState<any>({
-    daysSmokeFree: 1,
-    moneySaved: 180,
-    cigsAvoided: 12,
-    hoursLifeGained: 2,
-    streak: 1,
-    planDurationDays: 30,
-    planName: "Navjivan Protocol",
-  });
+  const [stats, setStats] = useState<any>({});
   const [communityPosts, setCommunityPosts] = useState<any[]>([]);
 
   const loadDashboardData = useCallback(async () => {
@@ -81,9 +77,9 @@ export default function HomeScreen() {
       setLoading(true);
 
       const [tasksRes, statsRes, communityRes] = await Promise.all([
-        API.get("/api/v1/tasks/today").catch(() => ({ data: { data: [] } })),
-        API.get("/api/v1/progress/stats").catch(() => ({ data: { data: {} } })),
-        API.get("/api/v1/community/posts?limit=2").catch(() => ({ data: { posts: [] } })),
+        API.get<any>("/api/v1/tasks/today").catch(() => ({ data: { data: [] } }) as any),
+        API.get<any>("/api/v1/progress/stats").catch(() => ({ data: { data: {} } }) as any),
+        API.get<any>("/api/v1/community/posts?limit=2").catch(() => ({ data: { posts: [], data: [] } }) as any),
       ]);
 
       if (tasksRes.data?.data) {
@@ -92,8 +88,9 @@ export default function HomeScreen() {
       if (statsRes.data?.data) {
         setStats(statsRes.data.data);
       }
-      if (communityRes.data?.posts) {
-        setCommunityPosts(communityRes.data.posts.slice(0, 2));
+      const postsList = communityRes.data?.posts || communityRes.data?.data;
+      if (Array.isArray(postsList)) {
+        setCommunityPosts(postsList.slice(0, 2));
       }
     } catch (err) {
       console.warn("Dashboard load warning:", err);
@@ -125,7 +122,7 @@ export default function HomeScreen() {
     );
 
     try {
-      const res = await API.put(`/api/v1/tasks/${taskId}/complete`);
+      const res = await API.put<any>(`/api/v1/tasks/${taskId}/complete`);
       const xpAwarded = res.data?.data?.xpAwarded || 25;
       userCtx.addXP(xpAwarded);
 
@@ -139,8 +136,9 @@ export default function HomeScreen() {
     }
   };
 
-  const daysSmokeFree = stats?.daysSmokeFree || 1;
-  const progressRatio = Math.min(1, daysSmokeFree / (stats?.planDurationDays || 30));
+  const daysSmokeFree = stats?.daysSmokeFree ?? 0;
+  const planDurationDays = stats?.planDurationDays ?? 30;
+  const progressRatio = Math.min(1, daysSmokeFree / Math.max(1, planDurationDays));
 
   return (
     <SafeAreaView style={styles.container}>
@@ -162,8 +160,8 @@ export default function HomeScreen() {
             </Text>
             <Text style={styles.greetingSubtitle}>
               {isSmoker
-                ? stats.planName || "30-Day Cessation Journey"
-                : "Daily Wellness & Fitness Lab"}
+                ? stats.planName || "Your recovery journey"
+                : "Daily wellness & fitness"}
             </Text>
           </View>
 
@@ -194,7 +192,7 @@ export default function HomeScreen() {
           </View>
         ) : (
           <>
-            {/* 2. HERO CARD */}
+            {/* 2. HERO CARD (Dashboard -> Trackers user progress / Fitness Goal Ring) */}
             {isSmoker ? (
               <Card accent="primary" style={styles.heroCard}>
                 <View style={styles.heroRow}>
@@ -208,19 +206,19 @@ export default function HomeScreen() {
                   <View style={styles.heroRightCol}>
                     <View style={styles.miniStatItem}>
                       <Text style={[styles.miniStatValue, { color: COLORS.gold }]}>
-                        ₹{stats.moneySaved || 180}
+                        ₹{stats.moneySaved ?? 0}
                       </Text>
                       <Text style={styles.miniStatLabel}>saved</Text>
                     </View>
                     <View style={styles.miniStatItem}>
                       <Text style={[styles.miniStatValue, { color: COLORS.primary }]}>
-                        {stats.cigsAvoided || 12} cigs
+                        {stats.cigsAvoided ?? 0} cigs
                       </Text>
                       <Text style={styles.miniStatLabel}>avoided</Text>
                     </View>
                     <View style={styles.miniStatItem}>
                       <Text style={[styles.miniStatValue, { color: COLORS.success }]}>
-                        +{stats.hoursLifeGained || 2}h
+                        +{stats.hoursLifeGained ?? 0}h
                       </Text>
                       <Text style={styles.miniStatLabel}>life gained</Text>
                     </View>
@@ -230,52 +228,64 @@ export default function HomeScreen() {
                 {/* Progress bar */}
                 <View style={styles.heroProgressSection}>
                   <ProgressBar progress={progressRatio} height={6} />
-                  <Text style={styles.heroProgressCaption}>
-                    {daysSmokeFree} of {stats.planDurationDays || 30} days → Next milestone:{" "}
-                    {daysSmokeFree < 7 ? "Week 1 Freedom" : "Monthly Legend"}
-                  </Text>
+                  <View style={styles.heroFooterRow}>
+                    <Text style={styles.heroProgressCaption}>
+                      {daysSmokeFree} of {planDurationDays} days • Streak: {stats.streak ?? 0}d
+                    </Text>
+                    <Pressable onPress={() => router.push("/quit-plan" as any)}>
+                      <Text style={styles.seeAllText}>Quit Plan →</Text>
+                    </Pressable>
+                  </View>
                 </View>
               </Card>
             ) : (
               <Card accent="secondary" style={styles.heroCard}>
                 <View style={styles.fitnessHeroRow}>
                   <View style={styles.fitnessHeroLeft}>
-                    <Text style={styles.fitnessWeekKicker}>WEEK 1 ACTIVE</Text>
-                    <Text style={styles.fitnessActiveMins}>45 Mins</Text>
-                    <Text style={styles.fitnessMinsLabel}>Weekly Training Volume</Text>
+                    <Text style={styles.fitnessWeekKicker}>THIS WEEK</Text>
+                    <Text style={styles.fitnessActiveMins}>{stats.totalStepsThisWeek ?? 0}</Text>
+                    <Text style={styles.fitnessMinsLabel}>Steps recorded</Text>
                     <Button
-                      title="Today's Workout"
-                      onPress={() => router.push("/fitness-plans" as any)}
+                      title="Sport Trainer"
+                      onPress={() => router.push("/fitness" as any)}
                       variant="secondary"
                       size="sm"
                       style={{ marginTop: 12 }}
                     />
                   </View>
                   <View style={styles.fitnessHeroRight}>
-                    <ProgressRing size={84} progress={0.65} color={COLORS.secondary}>
-                      <Text style={styles.ringPercentText}>65%</Text>
+                    <ProgressRing size={84} progress={Math.min(1, (stats.totalStepsThisWeek ?? 0) / 35000)} color={COLORS.secondary}>
+                      <Text style={styles.ringPercentText}>{Math.round(Math.min(1, (stats.totalStepsThisWeek ?? 0) / 35000) * 100)}%</Text>
                     </ProgressRing>
                   </View>
                 </View>
               </Card>
             )}
 
-            {/* 3. TODAY'S TASKS SECTION */}
+            {/* 3. TODAY'S TASKS & GOALS SECTION */}
             <View style={styles.section}>
               <View style={styles.sectionHeaderRow}>
                 <Text style={styles.sectionTitle}>Today's Tasks</Text>
-                <View style={styles.badgePill}>
-                  <Text style={styles.badgePillText}>
-                    {tasks.filter((t) => t.status === "completed").length}/{tasks.length} Done
-                  </Text>
+                <View style={styles.headerRightGroup}>
+                  <Pressable onPress={() => router.push("/goals" as any)} style={styles.goalsLinkBtn}>
+                    <Target size={13} color={isSmoker ? COLORS.primaryLight : COLORS.secondaryLight} />
+                    <Text style={[styles.seeAllText, { color: isSmoker ? COLORS.primaryLight : COLORS.secondaryLight }]}>
+                      Goals
+                    </Text>
+                  </Pressable>
+                  <View style={styles.badgePill}>
+                    <Text style={styles.badgePillText}>
+                      {tasks.filter((t) => t.status === "completed").length}/{tasks.length} Done
+                    </Text>
+                  </View>
                 </View>
               </View>
 
               {tasks.length === 0 || tasks.every((t) => t.status === "completed") ? (
                 <EmptyState
-                  icon={<Sparkles size={36} color={COLORS.primary} />}
+                  icon={<Sparkles size={36} color={isSmoker ? COLORS.primary : COLORS.secondary} />}
                   title="All Done For Today!"
-                  description="Outstanding dedication. Your daily neurological and physical recovery is well underway."
+                  description="Outstanding dedication. Open Goals to synthesize new Agentic AI challenges."
                 />
               ) : (
                 <View style={styles.taskList}>
@@ -290,7 +300,7 @@ export default function HomeScreen() {
                         accessibilityState={{ checked: isDone }}
                       >
                         <View style={styles.taskIconCircle}>
-                          {task.category === "fitness" ? (
+                          {task.category === "fitness" || task.category === "padyatra" ? (
                             <Dumbbell size={20} color={COLORS.secondary} />
                           ) : task.category === "mindfulness" ? (
                             <Wind size={20} color={COLORS.info} />
@@ -329,55 +339,188 @@ export default function HomeScreen() {
               )}
             </View>
 
-            {/* 4. QUICK ACTIONS ROW */}
+            {/* 4. CORE FEATURE HUBS (Matches Diagram Branches Exactly) */}
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Quick Actions</Text>
+              <Text style={styles.sectionTitle}>
+                {isSmoker ? "Cessation Command Center" : "Wellness Modules"}
+              </Text>
+              {isSmoker ? (
+                <View style={styles.hubGrid}>
+                  <Pressable
+                    onPress={() => router.push("/sos" as any)}
+                    style={[styles.hubCard, { borderColor: "rgba(239, 68, 68, 0.35)", backgroundColor: COLORS.dangerDim }]}
+                    accessibilityRole="button"
+                  >
+                    <AlertCircle size={22} color={COLORS.danger} />
+                    <Text style={[styles.hubTitle, { color: COLORS.danger }]}>SOS Shield</Text>
+                    <Text style={styles.hubSub}>Craving timer & breathing</Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => router.push("/(tabs)/geofencing" as any)}
+                    style={styles.hubCard}
+                    accessibilityRole="button"
+                  >
+                    <MapPin size={22} color={COLORS.warning} />
+                    <Text style={styles.hubTitle}>Geofencing Radar</Text>
+                    <Text style={styles.hubSub}>Hotspot Detection Model</Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => router.push("/chatbot" as any)}
+                    style={styles.hubCard}
+                    accessibilityRole="button"
+                  >
+                    <Bot size={22} color={COLORS.primary} />
+                    <Text style={styles.hubTitle}>AI Support Bot</Text>
+                    <Text style={styles.hubSub}>24/7 cessation coach</Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => router.push("/rewards" as any)}
+                    style={styles.hubCard}
+                    accessibilityRole="button"
+                  >
+                    <Award size={22} color={COLORS.gold} />
+                    <Text style={styles.hubTitle}>Gamification</Text>
+                    <Text style={styles.hubSub}>{stats.xp ?? 0} XP • Store & Badges</Text>
+                  </Pressable>
+                </View>
+              ) : (
+                <View style={styles.hubGrid}>
+                  <Pressable
+                    onPress={() => router.push("/fitness" as any)}
+                    style={[styles.hubCard, { borderColor: "rgba(139, 92, 246, 0.35)" }]}
+                    accessibilityRole="button"
+                  >
+                    <Dumbbell size={22} color={COLORS.secondary} />
+                    <Text style={styles.hubTitle}>Sport Trainer</Text>
+                    <Text style={styles.hubSub}>Workouts & sport drills</Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => router.push("/nutrition" as any)}
+                    style={styles.hubCard}
+                    accessibilityRole="button"
+                  >
+                    <Apple size={22} color={COLORS.success} />
+                    <Text style={styles.hubTitle}>Diet & Nutrients</Text>
+                    <Text style={styles.hubSub}>Macros & AI meal scan</Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => router.push("/padyatra" as any)}
+                    style={styles.hubCard}
+                    accessibilityRole="button"
+                  >
+                    <Footprints size={22} color={COLORS.secondaryLight} />
+                    <Text style={styles.hubTitle}>Padhyatra</Text>
+                    <Text style={styles.hubSub}>Heritage step trails</Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => router.push("/(tabs)/explore" as any)}
+                    style={styles.hubCard}
+                    accessibilityRole="button"
+                  >
+                    <Users size={22} color={COLORS.info} />
+                    <Text style={styles.hubTitle}>Community</Text>
+                    <Text style={styles.hubSub}>Feed & FitSquads</Text>
+                  </Pressable>
+                </View>
+              )}
+            </View>
+
+            {/* 5. QUICK ACTIONS ROW (Play Games, Analytics, Extra Tools) */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>
+                {isSmoker ? "Play Games & Trackers" : "Quick Tools"}
+              </Text>
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.quickActionsScroll}
               >
-                {/* SOS */}
-                <Pressable
-                  onPress={() => router.push("/sos" as any)}
-                  style={[styles.quickActionCard, { backgroundColor: COLORS.dangerDim }]}
-                  accessibilityRole="button"
-                >
-                  <AlertCircle size={24} color={COLORS.danger} />
-                  <Text style={[styles.quickActionLabel, { color: COLORS.danger }]}>
-                    SOS 🆘
-                  </Text>
-                </Pressable>
+                {isSmoker ? (
+                  <>
+                    <Pressable
+                      onPress={() => router.push("/games/bubble-burst" as any)}
+                      style={styles.quickActionCard}
+                      accessibilityRole="button"
+                    >
+                      <Gamepad2 size={22} color={COLORS.secondary} />
+                      <Text style={styles.quickActionLabel}>Bubble Burst</Text>
+                    </Pressable>
 
-                {/* Log Craving */}
-                <Pressable
-                  onPress={() => router.push("/sos" as any)}
-                  style={styles.quickActionCard}
-                  accessibilityRole="button"
-                >
-                  <Flame size={24} color={COLORS.warning} />
-                  <Text style={styles.quickActionLabel}>Log Craving</Text>
-                </Pressable>
+                    <Pressable
+                      onPress={() => router.push("/games/focus-flow" as any)}
+                      style={styles.quickActionCard}
+                      accessibilityRole="button"
+                    >
+                      <Sparkles size={22} color={COLORS.gold} />
+                      <Text style={styles.quickActionLabel}>Focus Flow</Text>
+                    </Pressable>
 
-                {/* Breathing */}
-                <Pressable
-                  onPress={() => router.push("/games/breathing" as any)}
-                  style={styles.quickActionCard}
-                  accessibilityRole="button"
-                >
-                  <Wind size={24} color={COLORS.info} />
-                  <Text style={styles.quickActionLabel}>Breathing</Text>
-                </Pressable>
+                    <Pressable
+                      onPress={() => router.push("/games/breathing" as any)}
+                      style={styles.quickActionCard}
+                      accessibilityRole="button"
+                    >
+                      <Wind size={22} color={COLORS.info} />
+                      <Text style={styles.quickActionLabel}>4-7-8 Breath</Text>
+                    </Pressable>
 
-                {/* Quitline */}
-                <Pressable
-                  onPress={() => Linking.openURL("tel:1800112356")}
-                  style={styles.quickActionCard}
-                  accessibilityRole="button"
-                >
-                  <Phone size={24} color={COLORS.success} />
-                  <Text style={styles.quickActionLabel}>Quitline</Text>
-                </Pressable>
+                    <Pressable
+                      onPress={() => router.push("/(tabs)/stats" as any)}
+                      style={styles.quickActionCard}
+                      accessibilityRole="button"
+                    >
+                      <BarChart2 size={22} color={COLORS.primary} />
+                      <Text style={styles.quickActionLabel}>Progress</Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => router.push("/disease-risk" as any)}
+                      style={styles.quickActionCard}
+                      accessibilityRole="button"
+                    >
+                      <Activity size={22} color={COLORS.warning} />
+                      <Text style={styles.quickActionLabel}>Health Risk</Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => Linking.openURL("tel:1800112356")}
+                      style={styles.quickActionCard}
+                      accessibilityRole="button"
+                    >
+                      <Phone size={22} color={COLORS.success} />
+                      <Text style={styles.quickActionLabel}>Quitline</Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <>
+                    <Pressable onPress={() => router.push("/chatbot" as any)} style={styles.quickActionCard} accessibilityRole="button">
+                      <Bot size={22} color={COLORS.secondary} />
+                      <Text style={styles.quickActionLabel}>AI Coach</Text>
+                    </Pressable>
+                    <Pressable onPress={() => router.push("/goals" as any)} style={styles.quickActionCard} accessibilityRole="button">
+                      <Target size={22} color={COLORS.primary} />
+                      <Text style={styles.quickActionLabel}>Task/Goals</Text>
+                    </Pressable>
+                    <Pressable onPress={() => router.push("/mental-health" as any)} style={styles.quickActionCard} accessibilityRole="button">
+                      <Wind size={22} color={COLORS.info} />
+                      <Text style={styles.quickActionLabel}>Mindset</Text>
+                    </Pressable>
+                    <Pressable onPress={() => router.push("/fitsquad" as any)} style={styles.quickActionCard} accessibilityRole="button">
+                      <Users size={22} color={COLORS.success} />
+                      <Text style={styles.quickActionLabel}>FitSquad</Text>
+                    </Pressable>
+                    <Pressable onPress={() => router.push("/rewards" as any)} style={styles.quickActionCard} accessibilityRole="button">
+                      <Award size={22} color={COLORS.gold} />
+                      <Text style={styles.quickActionLabel}>Rewards</Text>
+                    </Pressable>
+                  </>
+                )}
               </ScrollView>
             </View>
 
@@ -421,13 +564,21 @@ export default function HomeScreen() {
               </View>
             )}
 
-            {/* 6. COMMUNITY PEEK */}
+            {/* 6. COMMUNITY SUPPORT SECTION -> FIT SQUAD */}
             <View style={styles.section}>
               <View style={styles.sectionHeaderRow}>
-                <Text style={styles.sectionTitle}>Community Voices</Text>
-                <Pressable onPress={() => router.push("/(tabs)/explore" as any)}>
-                  <Text style={styles.seeAllText}>See All →</Text>
-                </Pressable>
+                <Text style={styles.sectionTitle}>Community Support</Text>
+                <View style={styles.headerRightGroup}>
+                  <Pressable onPress={() => router.push("/fitsquad" as any)} style={styles.goalsLinkBtn}>
+                    <Users size={13} color={isSmoker ? COLORS.primaryLight : COLORS.secondaryLight} />
+                    <Text style={[styles.seeAllText, { color: isSmoker ? COLORS.primaryLight : COLORS.secondaryLight }]}>
+                      Fit Squad
+                    </Text>
+                  </Pressable>
+                  <Pressable onPress={() => router.push("/(tabs)/explore" as any)}>
+                    <Text style={styles.seeAllText}>Feed →</Text>
+                  </Pressable>
+                </View>
               </View>
 
               {communityPosts.length > 0 ? (
@@ -458,7 +609,7 @@ export default function HomeScreen() {
               ) : (
                 <Card style={styles.postPeekCard}>
                   <Text style={styles.postPeekText}>
-                    Join 12,000+ pioneers breaking free and sharing recovery victories.
+                    No community posts yet. Share a milestone when you’re ready.
                   </Text>
                 </Card>
               )}
@@ -577,6 +728,51 @@ const styles = StyleSheet.create({
     ...TYPOGRAPHY.caption,
     color: COLORS.textSecondary,
     fontSize: 12,
+  },
+  heroFooterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  headerRightGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  goalsLinkBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: RADIUS.full,
+    backgroundColor: COLORS.surfaceRaised,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  hubGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+  },
+  hubCard: {
+    width: "48%",
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 14,
+    gap: 6,
+  },
+  hubTitle: {
+    ...TYPOGRAPHY.bodyMedium,
+    fontWeight: "700",
+    color: COLORS.textPrimary,
+  },
+  hubSub: {
+    ...TYPOGRAPHY.caption,
+    fontSize: 12,
+    color: COLORS.textSecondary,
   },
   fitnessHeroRow: {
     flexDirection: "row",

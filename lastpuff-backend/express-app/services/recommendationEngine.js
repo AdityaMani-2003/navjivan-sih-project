@@ -152,7 +152,7 @@ function getActivityScore(freq) {
   return 1;
 }
 
-function generateFitnessExplanation(level, reasonCodes) {
+function generateFitnessExplanation(level, _reasonCodes) {
   if (level === "basic") {
     return "Designed to build baseline cardiovascular stamina and movement efficiency with low joint impact and progressive daily habits.";
   } else if (level === "intermediate") {

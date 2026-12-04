@@ -87,7 +87,7 @@ export default function QuickActionDock({
         ) : (
           <TouchableOpacity
             style={styles.dockBtn}
-            onPress={() => router.push('/fitness-plans' as any)}
+            onPress={() => router.push('/fitness' as any)}
             activeOpacity={0.75}
           >
             <View style={[styles.dockIconCircle, { backgroundColor: 'rgba(0, 245, 160, 0.18)' }]}>

@@ -23,7 +23,7 @@ const goalSchema = new mongoose.Schema(
     },
     category: {
       type: String,
-      enum: ["quit", "fitness", "nutrition", "mental", "custom"],
+      enum: ["quit", "recovery", "fitness", "nutrition", "mental", "health", "endurance", "mindset", "custom"],
       default: "custom",
     },
   },

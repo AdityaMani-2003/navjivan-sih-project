@@ -5,6 +5,7 @@ import {
   StyleSheet,
   Pressable,
   Dimensions,
+  AccessibilityInfo,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -18,6 +19,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import ConfettiCannon from 'react-native-confetti-cannon';
+import { safeGoBack } from '../../utils/navigation';
 import { ArrowLeft, Play, Pause, RotateCcw, CheckCircle2, Sparkles, Wind } from 'lucide-react-native';
 import { COLORS, TYPOGRAPHY, SPACING, RADIUS, SHADOW } from '../../constants/theme';
 import Button from '../../components/ui/Button';
@@ -85,6 +87,12 @@ export default function BreathingGameScreen() {
   const scale = useSharedValue(MIN_SCALE);
   const currentPhase = PHASES[phaseIndex];
 
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  useEffect(() => {
+    AccessibilityInfo.isReduceMotionEnabled().then(setReduceMotion).catch(() => {});
+  }, []);
+
   // Animated circle style
   const circleAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
@@ -93,6 +101,10 @@ export default function BreathingGameScreen() {
   // Trigger phase animations
   const startPhaseAnimation = (phase: Phase) => {
     cancelAnimation(scale);
+    if (reduceMotion) {
+      scale.value = phase === 'inhale' || phase === 'hold' ? MAX_SCALE : MIN_SCALE;
+      return;
+    }
     if (phase === 'inhale') {
       scale.value = withTiming(MAX_SCALE, {
         duration: 4000,
@@ -131,7 +143,7 @@ export default function BreathingGameScreen() {
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [isRunning, phaseIndex, currentCycle, isCompleted]);
+  }, [isRunning, phaseIndex, currentCycle, isCompleted, reduceMotion]);
 
   const advancePhase = () => {
     if (phaseIndex < PHASES.length - 1) {
@@ -163,9 +175,10 @@ export default function BreathingGameScreen() {
     if (!xpAwarded) {
       setXpAwarded(true);
       try {
-        await api.post('/api/v1/gamification/xp', {
+        await api.post('/api/v1/rewards/earn-xp', {
+          action: 'breathing_session',
           amount: 20,
-          reason: '4-7-8 Breathing exercise completed',
+          description: '4-7-8 Breathing exercise completed',
         });
         addXP(20);
       } catch (err) {
@@ -201,7 +214,7 @@ export default function BreathingGameScreen() {
       {/* Header */}
       <View style={styles.header}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack()}
           style={styles.backButton}
           accessibilityRole="button"
           accessibilityLabel="Go back"

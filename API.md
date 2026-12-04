@@ -1,191 +1,236 @@
-# 📡 Navjivan × LastPuff API Documentation
+# 📡 Navjivan × LastPuff REST API Specification (v1 Canonical)
 
-Complete REST API documentation for the **Navjivan × LastPuff** backend server (`http://localhost:5000/api`).
-
-All authenticated endpoints require an `Authorization: Bearer <jwt_token>` header.
+Production specification for the **Navjivan × LastPuff** backend server (`http://localhost:5000/api/v1`).
 
 ---
 
-## 🔐 1. Authentication (`/api/auth`)
+## 🏛️ Standard Payload Envelope
 
-### `POST /api/auth/signup`
-Register a new user account with profile type.
-- **Request Body**:
+All API endpoints strictly follow the canonical JSON envelope structure:
+
+### Success Response
 ```json
 {
-  "name": "Aditya Sharma",
-  "email": "aditya@example.com",
-  "password": "Password123!",
-  "userType": "smoker", // or "non-smoker"
-  "age": 25,
-  "height": 175,
-  "weight": 70
-}
-```
-- **Response**: `{ "token": "jwt...", "refreshToken": "jwt...", "user": { ... } }`
-
-### `POST /api/auth/login`
-Authenticate existing user.
-- **Request Body**:
-```json
-{
-  "email": "aditya@example.com",
-  "password": "Password123!"
-}
-```
-- **Response**: `{ "token": "jwt...", "refreshToken": "jwt...", "user": { ... } }`
-
-### `PATCH /api/auth/profile`
-Update user profile, smoker metrics, fitness targets, or emergency contact.
-- **Headers**: `Authorization: Bearer <token>`
-- **Request Body**:
-```json
-{
-  "userType": "smoker",
-  "cigarettesPerDay": 10,
-  "pricePerPack": 200,
-  "smokerProfile": {
-    "triggers": ["Chai", "Stress"],
-    "quitStrategy": "gradual"
-  },
-  "emergencyContact": {
-    "name": "Best Friend",
-    "phone": "+919876543210"
+  "success": true,
+  "data": { ... },
+  "meta": {
+    "page": 1,
+    "limit": 10,
+    "total": 42
   }
 }
 ```
 
-### `POST /api/auth/refresh-token`
-Issue new access token using refresh token.
-- **Request Body**: `{ "refreshToken": "jwt..." }`
-
----
-
-## 🤖 2. Agentic AI & GenAI (`/api/ai`)
-
-### `POST /api/ai/suggest-quit-plan`
-Generate personalized 30-day smoking cessation protocol.
-- **Request Body**: `{ "cigarettesPerDay": 12, "smokingYears": 4, "triggers": ["Chai"] }`
-
-### `POST /api/ai/analyze-risk`
-Compute organ disease pathology risks.
-- **Request Body**: `{ "cigarettesPerDay": 12, "smokingYears": 4, "age": 25 }`
-
-### `POST /api/ai/chat`
-Conversational AI wellness copilot.
-- **Request Body**:
+### Error Response
 ```json
 {
-  "message": "I'm having a severe craving right now, what can I do?",
-  "persona": "quit_smoking_coach" // or "fitness_coach"
+  "success": false,
+  "error": {
+    "code": "ERROR_CODE_STRING",
+    "message": "Human readable error description",
+    "details": []
+  }
 }
 ```
 
-### `POST /api/ai/fitness-plan`
-Synthesize customized periodized workout routine.
-- **Request Body**: `{ "goal": "weight_loss", "level": "intermediate", "daysPerWeek": 4 }`
-
-### `POST /api/ai/confidence-script`
-Generate mindset affirmation scripts for focus mode.
-- **Request Body**: `{ "trigger": "Work Stress", "intensity": 8 }`
-
-### `POST /api/ai/analyze-meal`
-Gemini Vision multi-modal meal nutritional analysis.
-- **Request Body**: `{ "imageBase64": "...", "mealDescription": "Dal Tadka and Roti" }`
-
-### `POST /api/ai/goals-agent`
-Run Agentic goal planner evaluation loop.
+All authenticated endpoints require an `Authorization: Bearer <jwt_token>` header. Bearer tokens must be valid signed JWTs; unauthenticated or demo-tampered tokens return `401 UNAUTHORIZED`.
 
 ---
 
-## 🚨 3. SOS Emergency & Cravings (`/api/sos`)
+## 🔐 1. Authentication & Session (`/api/v1/auth`)
 
-### `POST /api/sos/log-craving`
-Log craving occurrence with severity.
-- **Request Body**: `{ "intensity": 8, "trigger": "Chai Break", "notes": "Resisted using 4-7-8 breathing" }`
+### `POST /api/v1/auth/signup`
+Register a new account.
+- **Body**:
+  ```json
+  {
+    "name": "Arjun Sharma",
+    "email": "arjun@example.com",
+    "password": "Password123!",
+    "userType": "smoker",
+    "age": 28,
+    "heightCm": 178,
+    "weightKg": 72
+  }
+  ```
+- **Returns**: `201 Created` with `{ user, token, refreshToken }`
 
-### `GET /api/sos/cravings-count`
-Retrieve total count of resisted cravings.
+### `POST /api/v1/auth/login`
+Authenticate existing user.
+- **Body**: `{ "email": "arjun@example.com", "password": "Password123!" }`
+- **Returns**: `200 OK` with `{ user, token, refreshToken }`
 
----
+### `POST /api/v1/auth/refresh-token`
+Issue new access token using stored refresh token.
+- **Body**: `{ "refreshToken": "jwt_refresh_token" }`
+- **Returns**: `200 OK` with `{ token, refreshToken }`
 
-## 📍 4. Geofencing & Hotspots (`/api/geofencing`)
-
-### `GET /api/geofencing/hotspots`
-Fetch nearby crowd-sourced smoking zones and safe areas.
-- **Query Params**: `lat=28.6139&lng=77.2090&radius=5000`
-
-### `POST /api/geofencing/hotspot`
-Report a community smoking zone or safe landmark.
-- **Request Body**:
-```json
-{
-  "name": "Tea Stall Smoking Corner",
-  "latitude": 28.6139,
-  "longitude": 77.2090,
-  "category": "danger"
-}
-```
-
----
-
-## 🚶 5. Steps & Padyatra (`/api/steps`)
-
-### `POST /api/steps/sync`
-Sync pedometer steps and distance.
-- **Request Body**: `{ "steps": 8450, "distanceKm": 6.76, "caloriesBurned": 338 }`
-
-### `GET /api/steps/padyatra`
-Fetch user progress along Indian heritage routes (e.g. `dandi_march`, `char_dham`).
-
----
-
-## 🥗 6. Nutrition (`/api/nutrition`)
-
-### `POST /api/nutrition/log`
-Log a meal with caloric and macronutrient values.
-- **Request Body**:
-```json
-{
-  "name": "Paneer Bhurji with 2 Rotis",
-  "calories": 480,
-  "protein": 24,
-  "carbs": 52,
-  "fats": 16,
-  "mealType": "Lunch"
-}
-```
-
-### `GET /api/nutrition/history`
-Get paginated meal intake history.
+### `PATCH /api/v1/auth/profile`
+Update user profile and metrics.
+- **Body**:
+  ```json
+  {
+    "cigarettesPerDay": 8,
+    "pricePerPack": 220,
+    "onboardingComplete": true,
+    "emergencyContact": { "name": "Deepa", "phone": "+919876543210" }
+  }
+  ```
+- **Returns**: `200 OK` with updated `user`
 
 ---
 
-## 🎯 7. Goals (`/api/goals`)
+## 👤 2. Profile (`/api/v1/profile`)
 
-### `POST /api/goals/create`
-Create a tracked micro-goal.
-- **Request Body**: `{ "title": "Avoid 8 Cigs", "targetValue": 8, "unit": "cigs", "category": "Recovery" }`
-
-### `GET /api/goals/my-goals`
-Fetch user goals filtered by `?status=active` or `?status=completed`.
-
-### `PATCH /api/goals/:id`
-Update goal completion progress.
+### `GET /api/v1/profile`
+Get active user's complete profile with calculated recovery metrics.
+- **Headers**: `Authorization: Bearer <token>`
+- **Returns**:
+  ```json
+  {
+    "success": true,
+    "data": {
+      "_id": "...",
+      "name": "Arjun Sharma",
+      "userType": "smoker",
+      "onboardingComplete": true,
+      "daysSmokeFree": 4,
+      "moneySaved": 352,
+      "cigsAvoided": 32,
+      "hoursLifeGained": 5.8
+    }
+  }
+  ```
 
 ---
 
-## 🛍️ 8. Rewards & Gamification (`/api/rewards`)
+## 📋 3. Questionnaire & Recommendations (`/api/v1/questionnaire`, `/api/v1/recommendation`)
 
-### `GET /api/rewards/xp`
-Get user XP, current Level, and progress to next level.
+### `POST /api/v1/questionnaire/submit`
+Submit user intake assessment answers.
+- **Body**: `{ "userType": "smoker", "rawAnswers": { ... } }`
 
-### `POST /api/rewards/earn-xp`
-Award XP for health actions.
-- **Request Body**: `{ "amount": 50, "action": "craving_resisted" }`
+### `GET /api/v1/recommendation`
+Retrieve clinical quit strategy recommendation.
+- **Returns**: Recommended plan type (`cold_turkey`, `gradual`, `nicotine_replacement`) with clinical explanation.
 
-### `GET /api/rewards/store`
-List available Swadeshi brand coupons.
+---
 
-### `POST /api/rewards/redeem/:id`
-Redeem XP for a partner promo code voucher.
+## 📈 4. Progress, Cravings & SOS (`/api/v1/progress`)
+
+### `GET /api/v1/progress/summary`
+Get daily check-in summary, streak status, and recovery biometrics.
+
+### `POST /api/v1/progress/craving`
+Log craving occurrence or emergency SOS event.
+- **Body**:
+  ```json
+  {
+    "triggerType": "stress",
+    "intensity": 7,
+    "resisted": true,
+    "interventionUsed": "breathing_478"
+  }
+  ```
+- **Returns**: Automatically increments user cravings count and awards +50 XP on resisted.
+
+### `POST /api/v1/progress/mood`
+Record emotional mindset state.
+- **Body**: `{ "mood": "great", "note": "Finished full day with zero urge." }`
+
+---
+
+## 🚶 5. Steps & Padyatra Heritage Trail (`/api/v1/steps`)
+
+### `POST /api/v1/steps/sync`
+Sync step count deltas. Accumulates multiple syncs throughout the day without overwriting.
+- **Body**: `{ "steps": 2500, "distanceKm": 2.0, "caloriesBurned": 100 }`
+- **Returns**: Cumulative daily steps and active Padyatra route advancement.
+
+### `GET /api/v1/steps/padyatra?route=dandi_march`
+Get authoritative Padyatra route configuration, distance walked, milestone progress, and unlocked heritage landmarks.
+
+---
+
+## 🥗 6. Nutrition Tracker (`/api/v1/nutrition`)
+
+### `POST /api/v1/nutrition/meals`
+Log a meal with macro breakdown.
+- **Body**:
+  ```json
+  {
+    "name": "Paneer Bhurji & Multigrain Roti",
+    "calories": 420,
+    "protein": 24,
+    "carbs": 38,
+    "fats": 16,
+    "mealType": "lunch"
+  }
+  ```
+
+### `GET /api/v1/nutrition/summary?range=7d`
+Get 7-day average calorie and macronutrient intake summary.
+
+---
+
+## 🏆 7. Rewards & Gamification (`/api/v1/rewards`)
+
+### `GET /api/v1/rewards/xp`
+Get user XP, level, title, and XP required for next level.
+
+### `POST /api/v1/rewards/earn-xp`
+Award server-authoritative XP based on verified actions.
+- **Body**: `{ "action": "craving_resisted" }`
+- **Enforced Actions**: `task_completed` (+25), `daily_checkin` (+25), `craving_resisted` (+50), `breathing_session` (+20), `game_completed` (+15), `meal_logged` (+10), `post_created` (+10).
+
+### `GET /api/v1/rewards/store`
+Get available Swadeshi wellness partner coupons and cosmetic items.
+
+### `POST /api/v1/rewards/redeem`
+Redeem store voucher with XP. Decrements XP atomically with `$gte` guard.
+- **Body**: `{ "itemId": "khadi_coupon" }`
+
+---
+
+## 👥 8. Community & Social (`/api/v1/community`)
+
+### `GET /api/v1/community/posts?page=1&limit=10`
+Get public community feed with pagination.
+
+### `POST /api/v1/community/posts` (Multipart)
+Create public feed post with optional up to 4 images.
+
+### `POST /api/v1/community/posts/:id/like`
+Toggle like on post.
+
+### `POST /api/v1/community/posts/:id/comments`
+Add comment to community post.
+
+### `POST /api/v1/community/posts/:id/report`
+Report offensive or triggering content for moderator review.
+
+---
+
+## 📍 9. Geofencing (`/api/v1/geofencing`)
+
+### `GET /api/v1/geofencing/hotspots?lat=28.6139&lng=77.2090&radius=5000`
+Fetch nearby tobacco vending trigger zones. Requires Bearer authentication.
+
+### `POST /api/v1/geofencing/hotspots`
+Register a user-defined smoking trigger zone.
+- **Body**: `{ "name": "Office Chai Stall", "latitude": 28.6139, "longitude": 77.2090, "radius": 150 }`
+
+---
+
+## 🤖 10. AI Services & Multi-Modal Vision (`/api/v1/ai`, `/api/v1/chat`)
+
+### `POST /api/v1/ai/analyze-meal`
+Analyze meal photo (base64) or text description using Gemini.
+- **Failure Contract**: Returns `503 AI_UNAVAILABLE` on missing API key or failure. Zero fake mock numbers.
+
+### `POST /api/v1/ai/disease-risk`
+Calculates clinical deterministic disease risks based on pack-years actuarial tables, enhanced by Gemini insights when available.
+
+### `POST /api/v1/chat/message`
+Chat with the Navjivan RAG wellness companion.
+- **Body**: `{ "content": "I feel an intense craving after lunch.", "sessionId": "default" }`

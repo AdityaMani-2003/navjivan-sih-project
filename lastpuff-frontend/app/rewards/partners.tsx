@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   View,
   Text,
   StyleSheet,
@@ -9,14 +10,16 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Ionicons, FontAwesome5, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Ionicons, FontAwesome5 } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
-import { COLORS, TYPOGRAPHY, SPACING, RADIUS, SHADOWS } from '../../constants/theme';
-import GlassCard from '../../components/ui/GlassCard';
-import GradientButton from '../../components/ui/GradientButton';
+import { COLORS, TYPOGRAPHY, SPACING, RADIUS } from '../../constants/theme';
+import Card from '../../components/ui/Card';
+import Button from '../../components/ui/Button';
 import Badge from '../../components/ui/Badge';
-import { earnXPAction } from '../../services/api';
+import EmptyState from '../../components/ui/EmptyState';
+import { fetchRewardsStore, redeemStoreReward } from '../../services/api';
+import { safeGoBack } from '../../utils/navigation';
 
 interface PartnerDeal {
   id: string;
@@ -28,74 +31,62 @@ interface PartnerDeal {
   icon: string;
 }
 
-const PARTNER_DEALS: PartnerDeal[] = [
-  {
-    id: 'mb',
-    name: 'MuscleBlaze India 🇮🇳',
-    category: 'Protein & Athletic Fuel',
-    discount: '20% OFF',
-    minXP: 300,
-    description: 'Valid on Biozyme Whey, Creatine Monohydrate & Peanut Butter.',
-    icon: 'dumbbell',
-  },
-  {
-    id: 'twt',
-    name: 'The Whole Truth 🍫',
-    category: '100% Clean Nutrition',
-    discount: '₹250 FLAT OFF',
-    minXP: 250,
-    description: 'Zero added sugar bars, nut butters, and clean chocolates.',
-    icon: 'cookie-bite',
-  },
-  {
-    id: 'cult',
-    name: 'Cult.fit Pass 🏋️',
-    category: 'Fitness & Group Workouts',
-    discount: '14-Day Free Access',
-    minXP: 600,
-    description: 'Unlimited access to all Cult centers across India.',
-    icon: 'running',
-  },
-  {
-    id: 'khadi',
-    name: 'Khadi India Ayurveda 🌿',
-    category: 'Herbal Wellness & Skincare',
-    discount: '25% OFF',
-    minXP: 400,
-    description: 'Authentic Indian herbal teas, lung detox herbs, and essential oils.',
-    icon: 'leaf',
-  },
-  {
-    id: 'boat',
-    name: 'boAt Lifestyle ⌚',
-    category: 'Smart Activity Bands',
-    discount: '₹500 OFF',
-    minXP: 800,
-    description: 'Valid on all Storm & Wave series SpO2 smart fitness bands.',
-    icon: 'watch',
-  },
-];
-
 export default function PartnersScreen() {
   const router = useRouter();
 
+  const [deals, setDeals] = useState<PartnerDeal[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selectedDeal, setSelectedDeal] = useState<PartnerDeal | null>(null);
   const [couponCode, setCouponCode] = useState<string | null>(null);
 
-  const handleRevealCoupon = (deal: PartnerDeal) => {
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetchRewardsStore();
+        const payload = res.data?.data || res.data;
+        const items = payload?.items || [];
+        setDeals(
+          items.map((item: any) => ({
+            id: item.id,
+            name: item.name,
+            category: item.category || 'Partner',
+            discount: 'PARTNER PERK',
+            minXP: item.xpCost || 500,
+            description: item.description,
+            icon: item.category === 'fitness' ? 'dumbbell' : 'store',
+          }))
+        );
+      } catch (_err) {
+        setDeals([]);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  const handleRevealCoupon = async (deal: PartnerDeal) => {
     try {
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      const code = `SWADESHI-${deal.name.substring(0, 3).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const res = await redeemStoreReward(deal.id);
+      const data = res.data?.data || res.data;
+      try {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } catch (_e) {}
       setSelectedDeal(deal);
-      setCouponCode(code);
-    } catch (_e) {}
+      setCouponCode(data?.couponCode || data?.code || null);
+    } catch (err: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Cannot Redeem Yet',
+        text2: err?.response?.data?.error?.message || 'Earn more XP to unlock this perk.',
+      });
+    }
   };
 
   return (
     <SafeAreaView style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.backBtn} onPress={() => safeGoBack('/rewards')}>
           <Ionicons name="arrow-back" size={22} color={COLORS.textPrimary} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Swadeshi Brand Partners</Text>
@@ -115,9 +106,17 @@ export default function PartnersScreen() {
         </View>
 
         {/* Partners Grid */}
+        {loading ? (
+          <ActivityIndicator size="large" color={COLORS.primary} style={{ marginVertical: 40 }} />
+        ) : deals.length === 0 ? (
+          <EmptyState
+            title="No Partner Deals Loaded"
+            description="Check your connection or open the main Rewards Store."
+          />
+        ) : (
         <View style={styles.dealsList}>
-          {PARTNER_DEALS.map((deal) => (
-            <GlassCard key={deal.id} style={styles.dealCard}>
+          {deals.map((deal) => (
+            <Card key={deal.id} style={styles.dealCard}>
               <View style={styles.dealHeader}>
                 <View style={[styles.dealIconBox, { backgroundColor: COLORS.primaryGlow }]}>
                   <FontAwesome5 name={deal.icon as any} size={22} color={COLORS.primary} />
@@ -141,18 +140,19 @@ export default function PartnersScreen() {
                   style={styles.claimBtn}
                   onPress={() => handleRevealCoupon(deal)}
                 >
-                  <Text style={styles.claimBtnText}>Reveal Coupon 🎁</Text>
+                  <Text style={styles.claimBtnText}>Redeem Coupon</Text>
                 </TouchableOpacity>
               </View>
-            </GlassCard>
+            </Card>
           ))}
         </View>
+        )}
       </ScrollView>
 
       {/* Coupon Revealed Modal */}
       <Modal visible={!!couponCode} transparent animationType="fade">
         <View style={styles.modalOverlay}>
-          <GlassCard style={styles.modalCard} gradientBorder>
+          <Card accent="primary" style={styles.modalCard}>
             <Text style={{ fontSize: 50, marginBottom: 8 }}>🛍️</Text>
             <Text style={styles.modalHeading}>Voucher Code Generated</Text>
             <Text style={styles.modalSub}>
@@ -163,12 +163,13 @@ export default function PartnersScreen() {
               <Text style={styles.codeText}>{couponCode}</Text>
             </View>
 
-            <GradientButton
-              title="Copy & Done 🎉"
+            <Button
+              title="Done"
               onPress={() => setCouponCode(null)}
-              colors={COLORS.gradientPrimary}
+              variant="primary"
+              fullWidth
             />
-          </GlassCard>
+          </Card>
         </View>
       </Modal>
     </SafeAreaView>

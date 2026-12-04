@@ -13,6 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import Toast from "react-native-toast-message";
+import { safeGoBack } from "../utils/navigation";
 import {
   ShieldAlert,
   HeartPulse,
@@ -38,9 +39,11 @@ const { width } = Dimensions.get("window");
 
 interface RiskItem {
   disease: string;
-  risk_percentage: number;
+  riskBand?: "low" | "moderate" | "elevated" | "high";
+  risk_percentage?: number;
   severity: "low" | "medium" | "high" | "critical";
   explanation: string;
+  recoveryFact?: string;
 }
 
 const REVERSAL_TIMELINE = [
@@ -77,6 +80,10 @@ export default function DiseaseRiskScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [risks, setRisks] = useState<RiskItem[]>([]);
+  const [aiSummary, setAiSummary] = useState<string | null>(null);
+  const [disclaimer, setDisclaimer] = useState<string>(
+    "Educational risk awareness based on your smoking history — not a medical assessment. Consult a doctor for screening."
+  );
 
   const cigs = profile?.smokerProfile?.cigarettesPerDay || 10;
   const years = profile?.smokerProfile?.yearsSmoking || 4;
@@ -89,8 +96,11 @@ export default function DiseaseRiskScreen() {
         smokingYears: years,
       });
 
-      if (res.data?.success && Array.isArray(res.data.risks)) {
-        setRisks(res.data.risks);
+      const payload = res.data?.data || res.data;
+      if (res.data?.success && Array.isArray(payload?.risks)) {
+        setRisks(payload.risks);
+        if (payload.aiSummary) setAiSummary(payload.aiSummary);
+        if (payload.disclaimer) setDisclaimer(payload.disclaimer);
       }
     } catch (err) {
       console.warn("Failed to fetch risk report:", err);
@@ -136,7 +146,7 @@ export default function DiseaseRiskScreen() {
       {/* Header */}
       <View style={styles.header}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack()}
           style={styles.backBtn}
           accessibilityRole="button"
           accessibilityLabel="Go back"
@@ -174,8 +184,7 @@ export default function DiseaseRiskScreen() {
         <View style={styles.disclaimerBanner}>
           <AlertTriangle size={20} color={COLORS.warning} />
           <Text style={styles.disclaimerText}>
-            Clinical Disclaimer: Actuarial probability model based on CDC and WHO risk tables. Not a
-            clinical diagnosis. Always consult a licensed physician.
+            {disclaimer}
           </Text>
         </View>
 
@@ -217,22 +226,40 @@ export default function DiseaseRiskScreen() {
           </View>
         </Card>
 
-        {/* Gemini AI Risk Analysis Cards */}
+        {/* Qualitative Risk Exposure Cards */}
         <View style={styles.sectionContainer}>
           <View style={styles.sectionHeader}>
             <Activity size={18} color={COLORS.primary} />
-            <Text style={styles.sectionTitle}>Gemini AI Risk Probabilities</Text>
+            <Text style={styles.sectionTitle}>WHO/CDC Exposure Risk Bands</Text>
           </View>
+
+          {aiSummary && (
+            <Card accent="primary" style={{ marginBottom: SPACING.md }}>
+              <Text style={{ ...TYPOGRAPHY.label, color: COLORS.primary, marginBottom: 4 }}>
+                AI-GENERATED EDUCATIONAL SUMMARY
+              </Text>
+              <Text style={styles.riskExplanation}>{aiSummary}</Text>
+            </Card>
+          )}
 
           {loading ? (
             <View style={styles.loadingBox}>
               <ActivityIndicator size="large" color={COLORS.primary} />
-              <Text style={styles.loadingText}>Synthesizing actuarial risk matrix...</Text>
+              <Text style={styles.loadingText}>Computing pack-year exposure bands...</Text>
             </View>
           ) : (
             <View style={styles.riskList}>
               {risks.map((item, idx) => {
                 const badge = getSeverityBadgeColor(item.severity);
+                const bandLabel = (item.riskBand || item.severity || "moderate").toUpperCase();
+                const bandScore =
+                  bandLabel === "HIGH" || bandLabel === "CRITICAL"
+                    ? 0.85
+                    : bandLabel === "ELEVATED"
+                    ? 0.65
+                    : bandLabel === "MODERATE" || bandLabel === "MEDIUM"
+                    ? 0.45
+                    : 0.25;
                 return (
                   <Card key={idx} style={styles.riskCard} elevation="low">
                     <View style={styles.riskTopRow}>
@@ -240,24 +267,25 @@ export default function DiseaseRiskScreen() {
                         <Text style={styles.riskDisease}>{item.disease}</Text>
                         <View style={[styles.severityPill, { backgroundColor: badge.bg }]}>
                           <Text style={[styles.severityPillText, { color: badge.text }]}>
-                            {item.severity?.toUpperCase()} SEVERITY
+                            {bandLabel} EXPOSURE BAND
                           </Text>
                         </View>
                       </View>
-
-                      <Text style={[styles.riskPercent, { color: badge.text }]}>
-                        {item.risk_percentage}%
-                      </Text>
                     </View>
 
                     <ProgressBar
-                      progress={Math.min(1, item.risk_percentage / 100)}
+                      progress={bandScore}
                       color={badge.text}
                       height={6}
                       style={{ marginVertical: SPACING.sm }}
                     />
 
                     <Text style={styles.riskExplanation}>{item.explanation}</Text>
+                    {item.recoveryFact && (
+                      <Text style={[styles.riskExplanation, { color: COLORS.primaryLight, marginTop: 6 }]}>
+                        Recovery fact: {item.recoveryFact}
+                      </Text>
+                    )}
                   </Card>
                 );
               })}

@@ -9,31 +9,32 @@ import {
   RefreshControl,
   ActivityIndicator,
   Dimensions,
+  Modal,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as Haptics from "expo-haptics";
 import Toast from "react-native-toast-message";
+import { safeGoBack } from "../utils/navigation";
 import {
   Utensils,
-  Apple,
   Droplets,
   Plus,
   Minus,
   Sparkles,
-  CheckCircle2,
   ArrowLeft,
   Flame,
-  Zap,
-  Info,
-  ChevronRight,
+  Trash2,
+  Edit3,
+  AlertTriangle,
 } from "lucide-react-native";
 import { COLORS, TYPOGRAPHY, SPACING, RADIUS, SHADOW } from "../constants/theme";
 import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
+import Badge from "../components/ui/Badge";
 import ProgressBar from "../components/ui/ProgressBar";
 import { useUser } from "../context/UserContext";
-import api from "../services/api";
+import api, { deleteNutritionMeal, updateNutritionMeal } from "../services/api";
 
 const { width } = Dimensions.get("window");
 
@@ -71,9 +72,18 @@ export default function NutritionScreen() {
   const [waterLitres, setWaterLitres] = useState(1.5);
   const [meals, setMeals] = useState<any[]>([]);
 
-  // AI Meal Analysis input
+  // AI Meal Analysis & Manual Meal Form state
   const [mealDescription, setMealDescription] = useState("");
   const [analyzingMeal, setAnalyzingMeal] = useState(false);
+  const [aiUnavailableMsg, setAiUnavailableMsg] = useState<string | null>(null);
+  const [mealModalVisible, setMealModalVisible] = useState(false);
+  const [editingMealId, setEditingMealId] = useState<string | null>(null);
+  const [formName, setFormName] = useState("");
+  const [formCalories, setFormCalories] = useState("");
+  const [formProtein, setFormProtein] = useState("");
+  const [formCarbs, setFormCarbs] = useState("");
+  const [formFat, setFormFat] = useState("");
+  const [savingMeal, setSavingMeal] = useState(false);
 
   const targetCalories = 2200;
   const targetProtein = 130;
@@ -167,6 +177,7 @@ export default function NutritionScreen() {
     if (!mealDescription.trim()) return;
 
     setAnalyzingMeal(true);
+    setAiUnavailableMsg(null);
     try {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     } catch (_e) {}
@@ -180,20 +191,25 @@ export default function NutritionScreen() {
         const an = res.data.analysis;
         const newMeal = {
           name: an.dish_name || mealDescription.trim(),
-          calories: an.estimated_calories || 350,
-          protein: an.protein_g || 18,
-          carbs: an.carbs_g || 45,
-          fat: an.fats_g || 10,
+          calories: Number(an.estimated_calories || 0),
+          protein: Number(an.protein_g || 0),
+          carbs: Number(an.carbs_g || 0),
+          fat: Number(an.fats_g || 0),
           time: "lunch",
+          isAiEstimate: true,
         };
 
-        setTotalCalories((c) => c + newMeal.calories);
-        setTotalProtein((p) => p + newMeal.protein);
-        setTotalCarbs((cb) => cb + newMeal.carbs);
-        setTotalFat((f) => f + newMeal.fat);
-        setMeals((m) => [newMeal, ...m]);
+        const logRes = await api.post("/api/v1/nutrition/log", newMeal);
+        if (logRes.data?.success && logRes.data.data) {
+          const d = logRes.data.data;
+          setTotalCalories(d.totalCalories || 0);
+          setTotalProtein(d.totalProtein || 0);
+          setTotalCarbs(d.totalCarbs || 0);
+          setTotalFat(d.totalFat || 0);
+          setMeals(d.meals || []);
+        }
         setMealDescription("");
-        addXP(30);
+        addXP(10);
 
         try {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -201,26 +217,113 @@ export default function NutritionScreen() {
 
         Toast.show({
           type: "success",
-          text1: `${newMeal.name} Analyzed!`,
-          text2: `Gemini calculated ${newMeal.calories} kcal & ${newMeal.protein}g protein (+30 XP)`,
+          text1: `${newMeal.name} Analyzed (AI Estimate)`,
+          text2: `${newMeal.calories} kcal & ${newMeal.protein}g protein logged`,
         });
-
-        await api.post("/api/v1/nutrition/log", newMeal);
       }
-    } catch (err) {
-      console.warn("AI meal analysis failed:", err);
-      Toast.show({ type: "error", text1: "Analysis Error", text2: "Could not compute meal macros." });
+    } catch (err: any) {
+      const status = err?.response?.status;
+      if (status === 503 || err?.response?.data?.error?.code === "AI_UNAVAILABLE") {
+        setAiUnavailableMsg("AI meal analysis is unavailable right now — enter macros manually or pick a preset below.");
+        setFormName(mealDescription.trim());
+        setMealModalVisible(true);
+      } else {
+        Toast.show({ type: "error", text1: "Analysis Error", text2: "Could not compute meal macros." });
+      }
     } finally {
       setAnalyzingMeal(false);
     }
   };
+
+  const openManualMealModal = (meal?: any) => {
+    if (meal) {
+      setEditingMealId(meal._id);
+      setFormName(meal.name || "");
+      setFormCalories(String(meal.calories ?? ""));
+      setFormProtein(String(meal.protein ?? ""));
+      setFormCarbs(String(meal.carbs ?? ""));
+      setFormFat(String(meal.fat ?? ""));
+    } else {
+      setEditingMealId(null);
+      setFormName("");
+      setFormCalories("");
+      setFormProtein("");
+      setFormCarbs("");
+      setFormFat("");
+    }
+    setMealModalVisible(true);
+  };
+
+  const handleSaveManualMeal = async () => {
+    if (!formName.trim()) {
+      Toast.show({ type: "error", text1: "Meal Name Required" });
+      return;
+    }
+    setSavingMeal(true);
+    try {
+      const payload = {
+        name: formName.trim(),
+        calories: Math.max(0, Number(formCalories || 0)),
+        protein: Math.max(0, Number(formProtein || 0)),
+        carbs: Math.max(0, Number(formCarbs || 0)),
+        fat: Math.max(0, Number(formFat || 0)),
+        time: "lunch",
+      };
+      const res = editingMealId
+        ? await updateNutritionMeal(editingMealId, payload)
+        : await api.post("/api/v1/nutrition/log", payload);
+      if (res.data?.success && res.data.data) {
+        const d = res.data.data;
+        setTotalCalories(d.totalCalories || 0);
+        setTotalProtein(d.totalProtein || 0);
+        setTotalCarbs(d.totalCarbs || 0);
+        setTotalFat(d.totalFat || 0);
+        setMeals(d.meals || []);
+      }
+      setMealModalVisible(false);
+      Toast.show({
+        type: "success",
+        text1: editingMealId ? "Meal Updated" : "Meal Logged",
+      });
+    } catch (_err) {
+      Toast.show({ type: "error", text1: "Save Failed", text2: "Could not save meal." });
+    } finally {
+      setSavingMeal(false);
+    }
+  };
+
+  const handleDeleteMeal = async (mealId: string) => {
+    try {
+      const res = await deleteNutritionMeal(mealId);
+      if (res.data?.success && res.data.data) {
+        const d = res.data.data;
+        setTotalCalories(d.totalCalories || 0);
+        setTotalProtein(d.totalProtein || 0);
+        setTotalCarbs(d.totalCarbs || 0);
+        setTotalFat(d.totalFat || 0);
+        setMeals(d.meals || []);
+        Toast.show({ type: "info", text1: "Meal Removed" });
+      }
+    } catch (_err) {
+      Toast.show({ type: "error", text1: "Delete Failed" });
+    }
+  };
+
+  const proteinGap = Math.max(0, targetProtein - totalProtein);
+  const waterGap = Math.max(0, Math.round((targetWater - waterLitres) * 10) / 10);
+  const nutrientSuggestion =
+    proteinGap > 40
+      ? `You need ${proteinGap}g more protein today — try Paneer Bhurji (22g) or Sattu Shake (20g).`
+      : waterGap > 0.5
+      ? `Drink ${waterGap}L more water to hit your ${targetWater}L hydration goal.`
+      : "Great balance! Your protein and hydration targets are on track today.";
 
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
       {/* Header */}
       <View style={styles.header}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack()}
           style={styles.backBtn}
           accessibilityRole="button"
           accessibilityLabel="Go back"
@@ -373,6 +476,16 @@ export default function NutritionScreen() {
               />
             </Card>
 
+            {/* Diet Nutrient Suggestion Banner */}
+            <Card accent="secondary" style={styles.waterCard} elevation="low">
+              <Text style={{ ...TYPOGRAPHY.label, color: COLORS.secondaryLight, marginBottom: 4 }}>
+                DIET NUTRIENTS SUGGESTION
+              </Text>
+              <Text style={{ ...TYPOGRAPHY.body, fontSize: 14, color: COLORS.textPrimary }}>
+                {nutrientSuggestion}
+              </Text>
+            </Card>
+
             {/* AI Meal Analyzer Input Card */}
             <Card style={styles.aiCard} elevation="medium">
               <View style={styles.aiHeader}>
@@ -380,9 +493,27 @@ export default function NutritionScreen() {
                 <Text style={styles.aiHeading}>AI Indian Meal Scanner</Text>
               </View>
               <Text style={styles.aiDesc}>
-                Type any Indian dish (e.g. "2 Aloo Parathas with 1 cup curd") and Gemini will
-                calculate macros and add it to your log.
+                Type any Indian dish (e.g. "2 Aloo Parathas with 1 cup curd") to estimate macros, or add a meal manually.
               </Text>
+
+              {aiUnavailableMsg && (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    backgroundColor: COLORS.warningDim,
+                    padding: 10,
+                    borderRadius: RADIUS.md,
+                    marginBottom: 12,
+                  }}
+                >
+                  <AlertTriangle size={16} color={COLORS.warning} />
+                  <Text style={{ ...TYPOGRAPHY.caption, color: COLORS.warning, flex: 1 }}>
+                    {aiUnavailableMsg}
+                  </Text>
+                </View>
+              )}
 
               <TextInput
                 style={styles.aiInput}
@@ -392,14 +523,23 @@ export default function NutritionScreen() {
                 onChangeText={setMealDescription}
               />
 
-              <Button
-                title={analyzingMeal ? "Analyzing Dish..." : "Analyze & Log Meal"}
-                variant="primary"
-                size="md"
-                onPress={handleAiAnalyze}
-                disabled={analyzingMeal || !mealDescription.trim()}
-                icon={<Sparkles size={16} color={COLORS.textInverse} />}
-              />
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <Button
+                  title={analyzingMeal ? "Analyzing..." : "AI Scan Meal"}
+                  variant="primary"
+                  size="md"
+                  onPress={handleAiAnalyze}
+                  disabled={analyzingMeal || !mealDescription.trim()}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  title="+ Manual Meal"
+                  variant="outline"
+                  size="md"
+                  onPress={() => openManualMealModal()}
+                  style={{ flex: 1 }}
+                />
+              </View>
             </Card>
 
             {/* Quick Add Popular Indian Staples */}
@@ -441,20 +581,32 @@ export default function NutritionScreen() {
               ) : (
                 <View style={styles.mealsList}>
                   {meals.map((meal, idx) => (
-                    <Card key={idx} style={styles.mealItemCard} elevation="low">
+                    <Card key={meal._id || idx} style={styles.mealItemCard} elevation="low">
                       <View style={styles.mealItemRow}>
                         <View style={styles.mealIconBox}>
                           <Utensils size={18} color={COLORS.primary} />
                         </View>
                         <View style={styles.mealInfo}>
-                          <Text style={styles.mealName}>{meal.name}</Text>
+                          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                            <Text style={styles.mealName}>{meal.name}</Text>
+                            {meal.isAiEstimate && (
+                              <Badge text="AI estimate" variant="secondary" size="sm" />
+                            )}
+                          </View>
                           <Text style={styles.mealMacros}>
                             {meal.calories} kcal • {meal.protein}g P • {meal.carbs}g C • {meal.fat}g F
                           </Text>
                         </View>
-                        <View style={styles.timeTag}>
-                          <Text style={styles.timeTagText}>{meal.time || "meal"}</Text>
-                        </View>
+                        {meal._id && (
+                          <View style={{ flexDirection: "row", gap: 6 }}>
+                            <Pressable onPress={() => openManualMealModal(meal)} style={{ padding: 6 }}>
+                              <Edit3 size={16} color={COLORS.textSecondary} />
+                            </Pressable>
+                            <Pressable onPress={() => handleDeleteMeal(meal._id)} style={{ padding: 6 }}>
+                              <Trash2 size={16} color={COLORS.danger} />
+                            </Pressable>
+                          </View>
+                        )}
                       </View>
                     </Card>
                   ))}
@@ -464,6 +616,70 @@ export default function NutritionScreen() {
           </>
         )}
       </ScrollView>
+
+      {/* Manual / Edit Meal Modal */}
+      <Modal visible={mealModalVisible} transparent animationType="slide">
+        <View style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.7)", justifyContent: "center", padding: 20 }}>
+          <Card accent="primary" style={{ padding: 20 }}>
+            <Text style={{ ...TYPOGRAPHY.h3, color: COLORS.textPrimary, marginBottom: 12 }}>
+              {editingMealId ? "Edit Meal" : "Add Meal Manually"}
+            </Text>
+            <TextInput
+              style={styles.aiInput}
+              placeholder="Meal name (e.g. Dal Chawal)"
+              placeholderTextColor={COLORS.textMuted}
+              value={formName}
+              onChangeText={setFormName}
+            />
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <TextInput
+                style={[styles.aiInput, { flex: 1 }]}
+                placeholder="Calories"
+                placeholderTextColor={COLORS.textMuted}
+                keyboardType="numeric"
+                value={formCalories}
+                onChangeText={setFormCalories}
+              />
+              <TextInput
+                style={[styles.aiInput, { flex: 1 }]}
+                placeholder="Protein (g)"
+                placeholderTextColor={COLORS.textMuted}
+                keyboardType="numeric"
+                value={formProtein}
+                onChangeText={setFormProtein}
+              />
+            </View>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <TextInput
+                style={[styles.aiInput, { flex: 1 }]}
+                placeholder="Carbs (g)"
+                placeholderTextColor={COLORS.textMuted}
+                keyboardType="numeric"
+                value={formCarbs}
+                onChangeText={setFormCarbs}
+              />
+              <TextInput
+                style={[styles.aiInput, { flex: 1 }]}
+                placeholder="Fat (g)"
+                placeholderTextColor={COLORS.textMuted}
+                keyboardType="numeric"
+                value={formFat}
+                onChangeText={setFormFat}
+              />
+            </View>
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <Button title="Cancel" variant="outline" onPress={() => setMealModalVisible(false)} style={{ flex: 1 }} />
+              <Button
+                title={savingMeal ? "Saving..." : "Save Meal"}
+                variant="primary"
+                onPress={handleSaveManualMeal}
+                disabled={savingMeal}
+                style={{ flex: 1 }}
+              />
+            </View>
+          </Card>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }

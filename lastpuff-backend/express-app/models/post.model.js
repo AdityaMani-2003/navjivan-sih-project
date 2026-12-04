@@ -59,6 +59,11 @@ const postSchema = new mongoose.Schema(
       default: 0,
     },
 
+    reportsCount: {
+      type: Number,
+      default: 0,
+    },
+
     isDeleted: {
       type: Boolean,
       default: false,

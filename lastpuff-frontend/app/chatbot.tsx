@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { safeGoBack } from '../utils/navigation';
 import {
   ArrowLeft,
   Send,
@@ -236,7 +237,7 @@ export default function ChatbotScreen() {
       {/* Header */}
       <View style={styles.header}>
         <Pressable
-          onPress={() => router.back()}
+          onPress={() => safeGoBack()}
           style={styles.headerBtn}
           accessibilityRole="button"
           accessibilityLabel="Go back"
